@@ -1,0 +1,413 @@
+mod launchd;
+mod runner;
+mod server;
+mod store;
+mod util;
+
+use clap::{Args, Parser, Subcommand};
+use std::path::PathBuf;
+use std::process::ExitCode;
+use store::{Session, Snapshot, Store, TaskUpdate};
+
+#[derive(Parser)]
+#[command(
+    name = "progress",
+    version,
+    about = "Report long-running work to the local progress board (http://127.0.0.1:7777)"
+)]
+struct Cli {
+    #[command(subcommand)]
+    cmd: Cmd,
+}
+
+#[derive(Args, Clone, Default)]
+pub struct SessionOpts {
+    #[arg(
+        long,
+        env = "PROGRESS_SESSION",
+        help = "Session id (default: $CLAUDE_CODE_SESSION_ID, else \"terminal\")"
+    )]
+    pub session: Option<String>,
+    #[arg(
+        long,
+        help = "Name shown on the session's block (overwrites the current name)"
+    )]
+    pub session_name: Option<String>,
+}
+
+#[derive(Args)]
+pub struct SetArgs {
+    #[arg(help = "Task key, unique within the session (e.g. dl-model, pr-1234)")]
+    key: String,
+    #[arg(long)]
+    title: Option<String>,
+    #[arg(long, help = "Percent complete, 0-100")]
+    pct: Option<f64>,
+    #[arg(long, value_parser = util::parse_size, help = "Amount done; accepts sizes like 300M, 16.8G, 1.5GiB")]
+    current: Option<f64>,
+    #[arg(long, value_parser = util::parse_size, help = "Total amount; accepts sizes like 300M, 16.8G, 1.5GiB")]
+    total: Option<f64>,
+    #[arg(long, help = "Unit for current/total, e.g. bytes, pages, files")]
+    unit: Option<String>,
+    #[arg(long, help = "Current state, ideally one of --states")]
+    state: Option<String>,
+    #[arg(
+        long,
+        help = "Every state in order, comma-separated: \"open,checks,approved,merged\""
+    )]
+    states: Option<String>,
+    #[arg(long, help = "One-line detail shown under the task")]
+    note: Option<String>,
+    #[arg(
+        long,
+        help = "Process doing the work; the board shows \"process gone\" if it dies"
+    )]
+    pid: Option<i64>,
+    #[arg(long, value_parser = util::parse_duration, help = "Mark stale after this long without updates: 90, 90s, 10m, 2h, 1d (default 15m)")]
+    stale_after: Option<f64>,
+    #[command(flatten)]
+    session: SessionOpts,
+}
+
+#[derive(Args)]
+pub struct FinishArgs {
+    key: String,
+    #[arg(long, help = "One-line result")]
+    note: Option<String>,
+    #[command(flatten)]
+    session: SessionOpts,
+}
+
+#[derive(Args)]
+pub struct RunArgs {
+    pub key: String,
+    #[arg(long, help = "Title (default: the command line)")]
+    pub title: Option<String>,
+    #[arg(long, value_parser = util::parse_duration, help = "Mark stale after this long without new output (default 15m)")]
+    pub stale_after: Option<f64>,
+    #[command(flatten)]
+    pub session: SessionOpts,
+    #[arg(
+        required = true,
+        trailing_var_arg = true,
+        allow_hyphen_values = true,
+        value_name = "CMD",
+        help = "Command to run, after --"
+    )]
+    pub cmd: Vec<String>,
+}
+
+#[derive(Args)]
+pub struct WatchArgs {
+    pub key: String,
+    #[arg(long, help = "File whose size is the progress")]
+    pub file: Option<String>,
+    #[arg(long, value_parser = util::parse_size, help = "Expected final size, e.g. 16.8G")]
+    pub total: Option<f64>,
+    #[arg(long, help = "Unit (default: bytes with --file)")]
+    pub unit: Option<String>,
+    #[arg(long, help = "Process doing the work; the watch ends when it exits")]
+    pub pid: Option<i64>,
+    #[arg(long)]
+    pub title: Option<String>,
+    #[arg(long)]
+    pub note: Option<String>,
+    #[arg(long, default_value_t = 2.0, help = "Seconds between checks")]
+    pub interval: f64,
+    #[arg(long, value_parser = util::parse_duration, default_value = "10m", help = "Without --pid, fail when the file stops growing for this long")]
+    pub idle_timeout: f64,
+    #[command(flatten)]
+    pub session: SessionOpts,
+}
+
+#[derive(Args)]
+pub struct RmArgs {
+    #[arg(help = "Task key to remove")]
+    key: Option<String>,
+    #[arg(long, help = "Remove this session's finished tasks")]
+    finished: bool,
+    #[arg(
+        long,
+        requires = "finished",
+        help = "With --finished, remove finished tasks of every session"
+    )]
+    all_sessions: bool,
+    #[arg(long, help = "Remove this session's block and all its tasks")]
+    session_all: bool,
+    #[command(flatten)]
+    session: SessionOpts,
+}
+
+#[derive(Args)]
+pub struct NameArgs {
+    name: String,
+    #[arg(long, env = "PROGRESS_SESSION")]
+    session: Option<String>,
+}
+
+#[derive(Args)]
+pub struct LsArgs {
+    #[arg(long, help = "List every session, not just this one")]
+    all: bool,
+    #[arg(long, help = "Print the board state as JSON")]
+    json: bool,
+    #[arg(long, env = "PROGRESS_SESSION")]
+    session: Option<String>,
+}
+
+#[derive(Args)]
+pub struct ServeArgs {
+    #[arg(long, default_value = "127.0.0.1")]
+    host: String,
+    #[arg(long, env = "PROGRESS_PORT", default_value_t = 7777)]
+    port: u16,
+}
+
+#[derive(Args)]
+pub struct InstallArgs {
+    #[arg(
+        long,
+        help = "Skills folder (default: $CLAUDE_CONFIG_DIR/skills, else ~/.claude/skills)"
+    )]
+    skills_dir: Option<PathBuf>,
+    #[arg(long, help = "Only write the Claude Code skill, not the launchd agent")]
+    skill_only: bool,
+}
+
+#[derive(Subcommand)]
+enum Cmd {
+    #[command(about = "Create or update a task")]
+    Set(SetArgs),
+    #[command(about = "Mark a task done")]
+    Done(FinishArgs),
+    #[command(about = "Mark a task failed")]
+    Fail(FinishArgs),
+    #[command(about = "Mark a task cancelled")]
+    Cancel(FinishArgs),
+    #[command(
+        about = "Run a command as a task: live output tail, NN% progress, done/failed from its exit code"
+    )]
+    Run(RunArgs),
+    #[command(about = "Track a growing file and/or a process until it finishes")]
+    Watch(WatchArgs),
+    #[command(about = "Remove a task, finished tasks, or this session's block")]
+    Rm(RmArgs),
+    #[command(about = "Name this session's block on the board")]
+    Name(NameArgs),
+    #[command(about = "List tasks")]
+    Ls(LsArgs),
+    #[command(about = "Run the board server")]
+    Serve(ServeArgs),
+    #[command(about = "Open the board in the browser")]
+    Open,
+    #[command(about = "Install the launchd agent and the Claude Code skill")]
+    Install(InstallArgs),
+    #[command(about = "Remove the launchd agent")]
+    Uninstall,
+}
+
+fn session_id(given: Option<&str>) -> String {
+    given
+        .filter(|s| !s.trim().is_empty())
+        .map(String::from)
+        .or_else(|| util::env_nonempty("CLAUDE_CODE_SESSION_ID"))
+        .unwrap_or_else(|| "terminal".into())
+}
+
+fn profile() -> String {
+    if let Some(p) = util::env_nonempty("PROGRESS_PROFILE") {
+        return p;
+    }
+    if let Some(dir) = util::env_nonempty("CLAUDE_CONFIG_DIR")
+        .as_deref()
+        .and_then(util::basename)
+    {
+        let name = dir.strip_prefix(".claude-").unwrap_or(&dir);
+        let name = name.strip_prefix('.').unwrap_or(name);
+        if !name.is_empty() {
+            return name.to_string();
+        }
+    }
+    if std::env::var_os("CLAUDECODE").is_some() {
+        return "claude".into();
+    }
+    "terminal".into()
+}
+
+fn session(id: Option<&str>, name: Option<String>) -> Session {
+    let id = session_id(id);
+    let cwd = std::env::current_dir()
+        .ok()
+        .map(|p| p.to_string_lossy().into_owned());
+    let fallback_name = util::env_nonempty("PROGRESS_SESSION_NAME")
+        .or_else(|| cwd.as_deref().and_then(util::basename))
+        .unwrap_or_else(|| id.clone());
+    Session {
+        id,
+        name: name.filter(|n| !n.trim().is_empty()),
+        fallback_name,
+        cwd,
+        profile: profile(),
+    }
+}
+
+impl SessionOpts {
+    fn resolve(&self) -> Session {
+        session(self.session.as_deref(), self.session_name.clone())
+    }
+}
+
+fn amount(v: f64, unit: Option<&str>) -> String {
+    if util::is_bytes_unit(unit) {
+        util::human_bytes(v)
+    } else {
+        let n = (v * 100.0).round() / 100.0;
+        match unit {
+            Some(u) => format!("{n} {u}"),
+            None => format!("{n}"),
+        }
+    }
+}
+
+fn print_listing(snap: &Snapshot) {
+    if snap.sessions.is_empty() {
+        println!("no tasks");
+        return;
+    }
+    for s in &snap.sessions {
+        println!(
+            "{}  [{}]  {}  {}",
+            s.name,
+            s.profile.as_deref().unwrap_or("-"),
+            s.id,
+            s.cwd.as_deref().unwrap_or("")
+        );
+        for t in &s.tasks {
+            let mut parts = vec![t.key.clone(), t.shown_status.clone()];
+            if let Some(title) = &t.title {
+                parts.push(format!("\"{title}\""));
+            }
+            if let Some(p) = t.pct {
+                parts.push(format!("{p:.1}%"));
+            }
+            match (t.current, t.total) {
+                (Some(c), Some(total)) => parts.push(format!(
+                    "{} / {}",
+                    amount(c, t.unit.as_deref()),
+                    amount(total, t.unit.as_deref())
+                )),
+                (Some(c), None) => parts.push(amount(c, t.unit.as_deref())),
+                _ => {}
+            }
+            if let Some(eta) = t.eta_s {
+                parts.push(format!("ETA {}", util::human_duration(eta)));
+            }
+            if let Some(state) = &t.state {
+                parts.push(format!("[{state}]"));
+            }
+            if let Some(note) = &t.note {
+                parts.push(format!("- {note}"));
+            }
+            parts.push(format!(
+                "({} ago)",
+                util::human_duration(snap.now - t.updated_at)
+            ));
+            println!("  {}", parts.join("  "));
+        }
+    }
+}
+
+type Res<T> = Result<T, Box<dyn std::error::Error>>;
+
+fn ls(args: LsArgs) -> Res<()> {
+    let mut snap = Store::open()?.snapshot()?;
+    if !args.all {
+        let id = session_id(args.session.as_deref());
+        snap.sessions.retain(|s| s.id == id);
+    }
+    if args.json {
+        println!("{}", serde_json::to_string_pretty(&snap)?);
+    } else {
+        print_listing(&snap);
+    }
+    Ok(())
+}
+
+fn rm(args: RmArgs) -> Res<()> {
+    let mut store = Store::open()?;
+    let id = session_id(args.session.session.as_deref());
+    let removed = if args.session_all {
+        store.delete_session(&id)?
+    } else if args.finished {
+        store.delete_finished(if args.all_sessions { None } else { Some(&id) })?
+    } else if let Some(key) = &args.key {
+        store.delete_task(&id, key)?
+    } else {
+        return Err("give a KEY, --finished, or --session-all".into());
+    };
+    println!("removed {removed}");
+    Ok(())
+}
+
+fn set(args: SetArgs) -> Res<()> {
+    let s = args.session.resolve();
+    let update = TaskUpdate {
+        title: args.title,
+        pct: args.pct,
+        current: args.current,
+        total: args.total,
+        unit: args.unit,
+        state: args.state,
+        states: args.states.as_deref().map(store::split_states),
+        note: args.note,
+        pid: args.pid,
+        stale_after: args.stale_after,
+    };
+    Store::open()?.set_task(&s, &args.key, &update)?;
+    Ok(())
+}
+
+fn finish(args: FinishArgs, status: &str) -> Res<()> {
+    let s = args.session.resolve();
+    Store::open()?.finish_task(&s, &args.key, status, args.note.as_deref())?;
+    Ok(())
+}
+
+fn exit_with(r: Res<()>) -> ExitCode {
+    match r {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("progress: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn main() -> ExitCode {
+    let cli = Cli::parse();
+    match cli.cmd {
+        Cmd::Set(a) => exit_with(set(a)),
+        Cmd::Done(a) => exit_with(finish(a, "done")),
+        Cmd::Fail(a) => exit_with(finish(a, "failed")),
+        Cmd::Cancel(a) => exit_with(finish(a, "cancelled")),
+        Cmd::Run(a) => {
+            let s = a.session.resolve();
+            ExitCode::from(runner::run(a, s).clamp(0, 255) as u8)
+        }
+        Cmd::Watch(a) => {
+            let s = a.session.resolve();
+            ExitCode::from(runner::watch(a, s).clamp(0, 255) as u8)
+        }
+        Cmd::Rm(a) => exit_with(rm(a)),
+        Cmd::Name(a) => exit_with(
+            Store::open()
+                .and_then(|mut st| st.touch(&session(a.session.as_deref(), Some(a.name))))
+                .map_err(Into::into),
+        ),
+        Cmd::Ls(a) => exit_with(ls(a)),
+        Cmd::Serve(a) => exit_with(server::serve(&a.host, a.port)),
+        Cmd::Open => exit_with(launchd::open()),
+        Cmd::Install(a) => exit_with(launchd::install(a.skills_dir, a.skill_only)),
+        Cmd::Uninstall => exit_with(launchd::uninstall()),
+    }
+}

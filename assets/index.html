@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Progress</title>
+<style>
+  :root {
+    --bg: #0f1115; --panel: #171a21; --panel-2: #1d212a; --line: #2a2f3a;
+    --text: #e6e8ee; --muted: #8b93a5; --faint: #5d6577;
+    --run: #5b9dff; --done: #3fbf7f; --fail: #ef5b5b; --stale: #d9a441; --orphan: #c06cf0;
+    --mono: ui-monospace, "SF Mono", Menlo, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Inter", sans-serif; }
+  header { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 18px; padding: 14px 28px; background: rgba(15,17,21,.92); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); }
+  h1 { margin: 0; font-size: 17px; font-weight: 650; letter-spacing: .2px; }
+  .counts { display: flex; gap: 14px; color: var(--muted); font-size: 13px; }
+  .counts b { color: var(--text); font-weight: 600; }
+  .spacer { flex: 1; }
+  .clock { color: var(--faint); font-size: 12px; font-family: var(--mono); }
+  button { background: none; border: 1px solid var(--line); color: var(--muted); border-radius: 6px; padding: 4px 10px; font: inherit; font-size: 12px; cursor: pointer; }
+  button:hover { color: var(--text); border-color: var(--muted); }
+  .offline { display: none; padding: 8px 28px; background: #3a1d1d; color: #ffb4b4; font-size: 13px; }
+  .offline.show { display: block; }
+  main { padding: 22px 28px 60px; display: grid; gap: 18px; grid-template-columns: repeat(auto-fill, minmax(460px, 1fr)); align-items: start; }
+  .empty { grid-column: 1 / -1; color: var(--muted); padding: 60px 0; text-align: center; }
+  .empty code { font-family: var(--mono); color: var(--text); background: var(--panel); padding: 2px 6px; border-radius: 4px; }
+  .session { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .session.idle { opacity: .72; }
+  .shead { display: flex; align-items: baseline; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--line); background: var(--panel-2); }
+  .sname { font-weight: 650; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chip { font-size: 11px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+  .sid { font-family: var(--mono); font-size: 11px; color: var(--faint); }
+  .smeta { padding: 6px 16px 0; font-family: var(--mono); font-size: 11px; color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .x { margin-left: auto; border: none; padding: 0 4px; font-size: 16px; line-height: 1; color: var(--faint); }
+  .tasks { padding: 6px 0 8px; }
+  .task { padding: 10px 16px; display: grid; gap: 6px; border-top: 1px solid transparent; }
+  .task + .task { border-top-color: var(--line); }
+  .trow { display: flex; align-items: center; gap: 10px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--run); }
+  .running .dot { animation: pulse 1.6s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .35; } }
+  .done .dot { background: var(--done); } .failed .dot { background: var(--fail); } .cancelled .dot { background: var(--faint); }
+  .stale .dot { background: var(--stale); } .orphaned .dot { background: var(--orphan); }
+  .ttitle { font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tkey { font-family: var(--mono); font-size: 11px; color: var(--faint); }
+  .status { font-size: 11px; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); }
+  .failed .status { color: var(--fail); } .done .status { color: var(--done); } .stale .status { color: var(--stale); } .orphaned .status { color: var(--orphan); }
+  .ago { margin-left: auto; color: var(--faint); font-size: 12px; white-space: nowrap; }
+  .bar { height: 6px; background: var(--line); border-radius: 999px; overflow: hidden; }
+  .fill { height: 100%; background: var(--run); border-radius: 999px; transition: width .6s ease; }
+  .done .fill { background: var(--done); } .failed .fill { background: var(--fail); } .stale .fill { background: var(--stale); } .orphaned .fill { background: var(--orphan); }
+  .stats { display: flex; gap: 14px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .stats b { color: var(--text); font-weight: 600; }
+  .steps { display: flex; flex-wrap: wrap; gap: 4px; }
+  .step { font-size: 11.5px; padding: 2px 9px; border-radius: 999px; border: 1px solid var(--line); color: var(--faint); }
+  .step.past { color: var(--muted); border-color: #3a4150; }
+  .step.now { color: #fff; background: var(--run); border-color: var(--run); }
+  .done .step.now { background: var(--done); border-color: var(--done); }
+  .failed .step.now { background: var(--fail); border-color: var(--fail); }
+  .stale .step.now { background: var(--stale); border-color: var(--stale); color: #1b1404; }
+  .soloState { font-size: 12.5px; color: var(--text); }
+  .note { font-family: var(--mono); font-size: 11.5px; color: var(--muted); white-space: pre-wrap; word-break: break-word; max-height: 3.2em; overflow: hidden; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Progress</h1>
+  <div class="counts" id="counts"></div>
+  <div class="spacer"></div>
+  <button id="clear" title="Remove every finished task">Clear finished</button>
+  <span class="clock" id="clock"></span>
+</header>
+<div class="offline" id="offline">Board server is not answering. Retrying…</div>
+<main id="board"></main>
+<script>
+const IST = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+const ISTDAY = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false });
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const home = p => (p || "").replace(/^\/Users\/[^/]+/, "~");
+
+function dur(s) {
+  s = Math.max(0, Math.round(s));
+  if (s < 60) return s + "s";
+  if (s < 3600) return Math.floor(s / 60) + "m " + String(s % 60).padStart(2, "0") + "s";
+  if (s < 86400) return Math.floor(s / 3600) + "h " + String(Math.floor(s % 3600 / 60)).padStart(2, "0") + "m";
+  return Math.floor(s / 86400) + "d " + Math.floor(s % 86400 / 3600) + "h";
+}
+function bytes(n) {
+  const u = ["B", "KB", "MB", "GB", "TB"]; let i = 0;
+  while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
+  return (i ? n.toFixed(n < 10 ? 2 : 1) : n) + " " + u[i];
+}
+const isBytes = u => /^(bytes?|b)$/i.test(u || "");
+const num = (n, u) => isBytes(u) ? bytes(n) : (Math.round(n * 100) / 100).toLocaleString("en-IN");
+
+function stats(t) {
+  const out = [];
+  if (t.pct != null) out.push(`<b>${t.pct.toFixed(t.pct < 10 ? 1 : 0)}%</b>`);
+  if (t.current != null && t.total != null) out.push(`${num(t.current, t.unit)} / ${num(t.total, t.unit)}${isBytes(t.unit) || !t.unit ? "" : " " + esc(t.unit)}`);
+  else if (t.current != null) out.push(`${num(t.current, t.unit)}${isBytes(t.unit) || !t.unit ? "" : " " + esc(t.unit)}`);
+  if (t.rate && t.shown_status === "running") out.push(isBytes(t.unit) ? bytes(t.rate) + "/s" : (Math.round(t.rate * 100) / 100) + (t.unit ? " " + esc(t.unit) : "") + "/s");
+  if (t.eta_s != null) out.push(`ETA ${dur(t.eta_s)}`);
+  return out.length ? `<div class="stats">${out.join("<span>·</span>")}</div>` : "";
+}
+
+function steps(t) {
+  if (t.states && t.states.length) {
+    const at = t.states.indexOf(t.state);
+    return `<div class="steps">${t.states.map((s, i) => `<span class="step ${i === at ? "now" : i < at ? "past" : ""}">${esc(s)}</span>`).join("")}</div>`;
+  }
+  return t.state ? `<div class="soloState">${esc(t.state)}</div>` : "";
+}
+
+function task(t, now) {
+  const st = t.shown_status;
+  const label = { running: "", stale: "stale", orphaned: "process gone", done: "done", failed: "failed", cancelled: "cancelled" }[st] ?? st;
+  const when = t.finished_at ? `${ISTDAY.format(new Date(t.finished_at * 1000))} IST` : `${dur(now - t.updated_at)} ago`;
+  return `<div class="task ${st}">
+    <div class="trow"><span class="dot"></span>
+      <span class="ttitle">${esc(t.title || t.key)}</span>${t.title ? `<span class="tkey">${esc(t.key)}</span>` : ""}
+      ${label ? `<span class="status">${label}</span>` : ""}
+      <span class="ago" title="started ${ISTDAY.format(new Date(t.created_at * 1000))} IST · running ${dur((t.finished_at || now) - t.created_at)}">${when}</span>
+      <button class="x" data-del-task="${esc(t.session_id)}|${esc(t.key)}" title="Remove">×</button>
+    </div>
+    ${t.pct != null ? `<div class="bar"><div class="fill" style="width:${Math.min(100, t.pct)}%"></div></div>` : ""}
+    ${stats(t)}${steps(t)}
+    ${t.note ? `<div class="note">${esc(t.note)}</div>` : ""}
+  </div>`;
+}
+
+function render(state) {
+  const now = state.now, all = state.sessions.flatMap(s => s.tasks);
+  const c = k => all.filter(t => t.shown_status === k).length;
+  document.getElementById("counts").innerHTML =
+    `<span><b>${c("running")}</b> running</span><span><b>${c("stale") + c("orphaned")}</b> stale</span><span><b>${c("failed")}</b> failed</span><span><b>${c("done")}</b> done</span>`;
+  const board = document.getElementById("board");
+  if (!state.sessions.length) {
+    board.innerHTML = `<div class="empty">Nothing running. Try <code>progress run demo -- sleep 5</code></div>`;
+    return;
+  }
+  board.innerHTML = state.sessions.map(s => {
+    const active = s.tasks.some(t => t.shown_status === "running");
+    return `<section class="session ${active ? "" : "idle"}">
+      <div class="shead"><span class="sname">${esc(s.name)}</span><span class="chip">${esc(s.profile)}</span>
+        <span class="sid" title="${esc(s.id)}">${esc(s.id.slice(0, 8))}</span>
+        <button class="x" data-del-session="${esc(s.id)}" title="Remove this session's block">×</button></div>
+      ${s.cwd ? `<div class="smeta" title="${esc(s.cwd)}">${esc(home(s.cwd))}</div>` : ""}
+      <div class="tasks">${s.tasks.slice().sort((a, b) => (a.shown_status === "running" ? 0 : 1) - (b.shown_status === "running" ? 0 : 1) || b.updated_at - a.updated_at).map(t => task(t, now)).join("")}</div>
+    </section>`;
+  }).join("");
+}
+
+async function tick() {
+  try {
+    const r = await fetch("/api/state", { cache: "no-store" });
+    render(await r.json());
+    document.getElementById("offline").classList.remove("show");
+  } catch (e) {
+    document.getElementById("offline").classList.add("show");
+  }
+  document.getElementById("clock").textContent = IST.format(new Date()) + " IST";
+}
+
+document.addEventListener("click", async e => {
+  const t = e.target.closest("[data-del-task]"), s = e.target.closest("[data-del-session]");
+  if (t) { const v = t.dataset.delTask, i = v.indexOf("|"), sid = v.slice(0, i), key = v.slice(i + 1); await fetch(`/api/tasks/${encodeURIComponent(sid)}/${encodeURIComponent(key)}`, { method: "DELETE" }); }
+  if (s) await fetch(`/api/sessions/${encodeURIComponent(s.dataset.delSession)}`, { method: "DELETE" });
+  if (e.target.id === "clear") await fetch("/api/finished", { method: "DELETE" });
+  if (t || s || e.target.id === "clear") tick();
+});
+
+tick();
+setInterval(tick, 1500);
+</script>
+</body>
+</html>
