@@ -125,7 +125,7 @@ pub struct PollArgs {
     pub key: String,
     #[arg(
         long,
-        help = "Shell command run every --interval; its last stdout line is a bare percent or a JSON object with any of pct, current, total, unit, state, states, note, title, and status (done, failed, cancelled) to finish"
+        help = "Shell command run every --interval; its last stdout line is a bare percent or a JSON object with any of pct, current, total, unit, state, states, note, title, waiting (true while blocked on someone), and status (done, failed, cancelled) to finish"
     )]
     pub probe: String,
     #[arg(long)]
@@ -145,6 +145,11 @@ pub struct PollArgs {
         help = "Keep polling in the background after this command returns"
     )]
     pub detach: bool,
+    #[arg(
+        long,
+        help = "Exit with code 3 and a STUCK line once pct, current, total and state stay unchanged for this many probes in a row, handing tracking to a detached poller; a probe reporting \"waiting\": true resets the count"
+    )]
+    pub stuck_after: Option<u32>,
     #[command(flatten)]
     pub session: SessionOpts,
 }

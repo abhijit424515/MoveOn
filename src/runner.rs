@@ -302,6 +302,8 @@ struct ProbeReport {
     #[serde(flatten)]
     update: TaskUpdate,
     status: Option<String>,
+    #[serde(default)]
+    waiting: bool,
 }
 
 fn parse_probe(stdout: &str) -> Result<ProbeReport, String> {
@@ -318,6 +320,7 @@ fn parse_probe(stdout: &str) -> Result<ProbeReport, String> {
                 ..Default::default()
             },
             status: None,
+            waiting: false,
         });
     }
     serde_json::from_str(line).map_err(|e| {
@@ -344,16 +347,35 @@ fn run_probe(probe: &str) -> Result<ProbeReport, String> {
     parse_probe(&String::from_utf8_lossy(&out.stdout))
 }
 
+fn without_flag(args: Vec<String>, flag: &str, takes_value: bool) -> Vec<String> {
+    let mut out = Vec::with_capacity(args.len());
+    let mut skip_next = false;
+    for a in args {
+        if skip_next {
+            skip_next = false;
+        } else if a == flag {
+            skip_next = takes_value;
+        } else if !(takes_value && a.starts_with(&format!("{flag}="))) {
+            out.push(a);
+        }
+    }
+    out
+}
+
 fn detach_self(session: &Session) -> i32 {
+    detach_with(session, false)
+}
+
+fn detach_with(session: &Session, drop_stuck: bool) -> i32 {
     use std::os::unix::process::CommandExt;
     let Ok(exe) = std::env::current_exe() else {
         eprintln!("progress poll: cannot find own executable");
         return 1;
     };
-    let args: Vec<String> = std::env::args()
-        .skip(1)
-        .filter(|a| a != "--detach")
-        .collect();
+    let mut args = without_flag(std::env::args().skip(1).collect(), "--detach", false);
+    if drop_stuck {
+        args = without_flag(args, "--stuck-after", true);
+    }
     match Command::new(exe)
         .args(args)
         .env("PROGRESS_SESSION", &session.id)
@@ -388,11 +410,40 @@ pub fn poll(args: PollArgs, session: Session) -> i32 {
         ..Default::default()
     });
     let mut errors = 0u32;
+    let mut last_reading: Option<String> = None;
+    let mut unchanged = 0u32;
     loop {
         let worker_gone = args.pid.is_some_and(|p| !util::pid_alive(p));
         match run_probe(&args.probe) {
             Ok(report) => {
                 errors = 0;
+                let u = &report.update;
+                let shown = |v: Option<f64>| v.map_or("-".to_string(), |x| x.to_string());
+                let reading = format!(
+                    "pct={} current={} total={} state={}",
+                    shown(u.pct),
+                    shown(u.current),
+                    shown(u.total),
+                    u.state.as_deref().unwrap_or("-")
+                );
+                if report.waiting || last_reading.as_ref() != Some(&reading) {
+                    unchanged = 0;
+                } else {
+                    unchanged += 1;
+                }
+                last_reading = Some(reading.clone());
+                if args.stuck_after.is_some_and(|n| n > 0 && unchanged >= n) {
+                    println!(
+                        "STUCK: task {} unchanged for {unchanged} probes ({} apart): {reading}",
+                        rep.key,
+                        util::human_duration(interval.as_secs_f64())
+                    );
+                    let handed_over = detach_with(&rep.session, true) == 0;
+                    if !handed_over {
+                        println!("could not hand over to a detached poller; tracking stopped");
+                    }
+                    return 3;
+                }
                 let mut update = report.update;
                 update.pid = Some(args.pid.unwrap_or(own_pid));
                 let note = update.note.clone();
