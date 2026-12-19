@@ -22,6 +22,7 @@ progress open
 progress name "comic-audio pipeline"                       # label this session's block
 progress run tests -- pytest -q                            # output tail, last NN%, done/failed from exit code
 progress watch dl --file model.gguf --total 16.8G --pid 4242
+progress poll job --probe ./probe.sh --interval 20s --detach   # updates itself from a probe until it reports done
 progress set pr-12 --states "open,checks,approved,merged" --state checks
 progress set pages --current 3 --total 24 --unit pages --note "page 3"
 progress done pages --note "24 pages in 11m"
@@ -33,6 +34,8 @@ progress rm --finished
 `--current` and `--total` take sizes such as `300M`, `16.8G`, `1.5GiB` (1024-based); `--stale-after` takes `90`, `90s`, `10m`, `2h`, `1d`.
 
 `run` passes the command's output through, exits with its exit code, and pushes at most one update a second. `watch --file` finishes when the file reaches `--total`; without `--pid` it fails once the file stops growing for `--idle-timeout` (10m). With `--pid` it ends when that process exits, failed if the file is still short of `--total`.
+
+`poll` runs `--probe` through `sh -c` every `--interval` (15s). The probe's last stdout line is a bare percent or a JSON object with any of `pct`, `current`, `total`, `unit`, `state`, `states`, `note`, `title`, and `status`; `"status": "done"`, `"failed"` or `"cancelled"` finishes the task. With `--pid` it finishes after that process exits; after `--max-errors` (5) failed probes in a row the task fails. `--detach` keeps it running after the command returns.
 
 Sessions are keyed by `$PROGRESS_SESSION`, else `$CLAUDE_CODE_SESSION_ID`, else `terminal`. The block name comes from `progress name`, `--session-name`, `$PROGRESS_SESSION_NAME` or the working folder. The profile chip comes from `$PROGRESS_PROFILE` or the `$CLAUDE_CONFIG_DIR` folder name (`.claude-personal` shows as `personal`).
 

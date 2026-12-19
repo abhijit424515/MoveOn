@@ -121,6 +121,35 @@ pub struct WatchArgs {
 }
 
 #[derive(Args)]
+pub struct PollArgs {
+    pub key: String,
+    #[arg(
+        long,
+        help = "Shell command run every --interval; its last stdout line is a bare percent or a JSON object with any of pct, current, total, unit, state, states, note, title, and status (done, failed, cancelled) to finish"
+    )]
+    pub probe: String,
+    #[arg(long)]
+    pub title: Option<String>,
+    #[arg(long, value_parser = util::parse_duration, default_value = "15s", help = "Time between probes: 15, 15s, 2m")]
+    pub interval: f64,
+    #[arg(long, help = "Finish when this process exits, after one last probe")]
+    pub pid: Option<i64>,
+    #[arg(
+        long,
+        default_value_t = 5,
+        help = "Fail the task after this many probe failures in a row"
+    )]
+    pub max_errors: u32,
+    #[arg(
+        long,
+        help = "Keep polling in the background after this command returns"
+    )]
+    pub detach: bool,
+    #[command(flatten)]
+    pub session: SessionOpts,
+}
+
+#[derive(Args)]
 pub struct RmArgs {
     #[arg(help = "Task key to remove")]
     key: Option<String>,
@@ -190,6 +219,10 @@ enum Cmd {
     Run(RunArgs),
     #[command(about = "Track a growing file and/or a process until it finishes")]
     Watch(WatchArgs),
+    #[command(
+        about = "Keep a task up to date on its own by running a probe command on an interval until it reports done"
+    )]
+    Poll(PollArgs),
     #[command(about = "Remove a task, finished tasks, or this session's block")]
     Rm(RmArgs),
     #[command(about = "Name this session's block on the board")]
@@ -397,6 +430,10 @@ fn main() -> ExitCode {
         Cmd::Watch(a) => {
             let s = a.session.resolve();
             ExitCode::from(runner::watch(a, s).clamp(0, 255) as u8)
+        }
+        Cmd::Poll(a) => {
+            let s = a.session.resolve();
+            ExitCode::from(runner::poll(a, s).clamp(0, 255) as u8)
         }
         Cmd::Rm(a) => exit_with(rm(a)),
         Cmd::Name(a) => exit_with(

@@ -1,6 +1,6 @@
 use crate::store::{Session, Store, TaskUpdate};
 use crate::util;
-use crate::{RunArgs, WatchArgs};
+use crate::{PollArgs, RunArgs, WatchArgs};
 use std::io::{Read, Write};
 use std::os::unix::process::ExitStatusExt;
 use std::process::{Command, ExitStatus, Stdio};
@@ -292,6 +292,134 @@ pub fn watch(args: WatchArgs, session: Session) -> i32 {
                 return 1;
             }
             _ => {}
+        }
+        thread::sleep(interval);
+    }
+}
+
+#[derive(serde::Deserialize)]
+struct ProbeReport {
+    #[serde(flatten)]
+    update: TaskUpdate,
+    status: Option<String>,
+}
+
+fn parse_probe(stdout: &str) -> Result<ProbeReport, String> {
+    let line = stdout
+        .lines()
+        .rev()
+        .map(str::trim)
+        .find(|l| !l.is_empty())
+        .ok_or("probe printed nothing")?;
+    if let Ok(pct) = line.trim_end_matches('%').trim().parse::<f64>() {
+        return Ok(ProbeReport {
+            update: TaskUpdate {
+                pct: Some(pct.clamp(0.0, 100.0)),
+                ..Default::default()
+            },
+            status: None,
+        });
+    }
+    serde_json::from_str(line).map_err(|e| {
+        format!(
+            "bad probe output ({e}): {}",
+            util::truncate_chars(line, 120)
+        )
+    })
+}
+
+fn run_probe(probe: &str) -> Result<ProbeReport, String> {
+    let out = Command::new("sh")
+        .arg("-c")
+        .arg(probe)
+        .stdin(Stdio::null())
+        .stderr(Stdio::piped())
+        .output()
+        .map_err(|e| format!("cannot run probe: {e}"))?;
+    if !out.status.success() {
+        let err = String::from_utf8_lossy(&out.stderr);
+        let detail = util::last_line(&err).unwrap_or_default();
+        return Err(format!("probe exit {}: {detail}", exit_code(out.status)));
+    }
+    parse_probe(&String::from_utf8_lossy(&out.stdout))
+}
+
+fn detach_self(session: &Session) -> i32 {
+    use std::os::unix::process::CommandExt;
+    let Ok(exe) = std::env::current_exe() else {
+        eprintln!("progress poll: cannot find own executable");
+        return 1;
+    };
+    let args: Vec<String> = std::env::args()
+        .skip(1)
+        .filter(|a| a != "--detach")
+        .collect();
+    match Command::new(exe)
+        .args(args)
+        .env("PROGRESS_SESSION", &session.id)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .process_group(0)
+        .spawn()
+    {
+        Ok(child) => {
+            println!("polling in the background, pid {}", child.id());
+            0
+        }
+        Err(e) => {
+            eprintln!("progress poll: cannot detach: {e}");
+            1
+        }
+    }
+}
+
+pub fn poll(args: PollArgs, session: Session) -> i32 {
+    if args.detach {
+        return detach_self(&session);
+    }
+    let mut rep = Reporter::new(session, args.key);
+    let interval = Duration::from_secs_f64(args.interval.max(1.0));
+    let own_pid = i64::from(std::process::id());
+    rep.set(TaskUpdate {
+        title: args.title.clone(),
+        pid: Some(args.pid.unwrap_or(own_pid)),
+        stale_after: Some((args.interval * 4.0).max(60.0)),
+        ..Default::default()
+    });
+    let mut errors = 0u32;
+    loop {
+        let worker_gone = args.pid.is_some_and(|p| !util::pid_alive(p));
+        match run_probe(&args.probe) {
+            Ok(report) => {
+                errors = 0;
+                let mut update = report.update;
+                update.pid = Some(args.pid.unwrap_or(own_pid));
+                let note = update.note.clone();
+                rep.set(update);
+                if let Some(s @ ("done" | "failed" | "cancelled")) = report.status.as_deref() {
+                    rep.finish(s, note);
+                    return i32::from(s != "done");
+                }
+            }
+            Err(e) => {
+                errors += 1;
+                if errors >= args.max_errors {
+                    rep.finish("failed", Some(e));
+                    return 1;
+                }
+                rep.set(TaskUpdate {
+                    note: Some(format!("probe error {errors}/{}: {e}", args.max_errors)),
+                    ..Default::default()
+                });
+            }
+        }
+        if worker_gone {
+            rep.finish(
+                "done",
+                Some(format!("process {} exited", args.pid.unwrap_or_default())),
+            );
+            return 0;
         }
         thread::sleep(interval);
     }
