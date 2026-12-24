@@ -1,0 +1,11 @@
+{
+  "name": "move-on",
+  "owner": { "name": "abhijit424515" },
+  "plugins": [
+    {
+      "name": "move-on",
+      "source": "./plugin",
+      "description": "Names every Claude Code session after its goal, requires phases with a clear finish, and shows all sessions on one board"
+    }
+  ]
+}

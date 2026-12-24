@@ -1,14 +1,21 @@
+use crate::track::{self, Phase, Track};
 use crate::util;
 use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior, params};
 use serde::{Deserialize, Deserializer, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const SCHEMA: &str = "
 PRAGMA synchronous=NORMAL;
 CREATE TABLE IF NOT EXISTS sessions(
-  id TEXT PRIMARY KEY, name TEXT, cwd TEXT, profile TEXT, created_at REAL, updated_at REAL);
+  id TEXT PRIMARY KEY, name TEXT, cwd TEXT, profile TEXT, created_at REAL, updated_at REAL,
+  kind TEXT, project TEXT, reference TEXT, goal TEXT, done_when TEXT, state TEXT, state_at REAL, waiting_on TEXT,
+  title TEXT, sent_title TEXT, user_title TEXT, hint TEXT, calls INTEGER NOT NULL DEFAULT 0, edits INTEGER NOT NULL DEFAULT 0,
+  pid INTEGER, ended_at REAL);
+CREATE TABLE IF NOT EXISTS phases(
+  session_id TEXT NOT NULL, id INTEGER NOT NULL, subject TEXT NOT NULL, status TEXT NOT NULL, updated_at REAL,
+  PRIMARY KEY(session_id, id));
 CREATE TABLE IF NOT EXISTS tasks(
   session_id TEXT NOT NULL, key TEXT NOT NULL, title TEXT, pct REAL, current REAL, total REAL,
   unit TEXT, rate REAL, state TEXT, states TEXT, note TEXT, status TEXT NOT NULL DEFAULT 'running',
@@ -28,9 +35,9 @@ pub fn now() -> f64 {
 }
 
 pub fn db_path() -> PathBuf {
-    match util::env_nonempty("PROGRESS_DB") {
+    match util::env_nonempty("MOVEON_DB") {
         Some(p) => PathBuf::from(p),
-        None => util::home().join(".local/share/progress/progress.db"),
+        None => util::home().join(".local/share/moveon/moveon.db"),
     }
 }
 
@@ -81,6 +88,7 @@ fn states_from_json<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Vec<String
 #[derive(Serialize)]
 pub struct Snapshot {
     pub now: f64,
+    pub profiles: Vec<String>,
     pub sessions: Vec<SessionView>,
 }
 
@@ -92,6 +100,10 @@ pub struct SessionView {
     pub profile: Option<String>,
     pub created_at: Option<f64>,
     pub updated_at: f64,
+    #[serde(flatten)]
+    pub track: Track,
+    pub open: bool,
+    pub phases: Vec<Phase>,
     pub tasks: Vec<TaskView>,
 }
 
@@ -182,7 +194,7 @@ fn task_from_row(r: &Row, t: f64) -> rusqlite::Result<TaskView> {
     })
 }
 
-fn touch_session(conn: &Connection, s: &Session, t: f64) -> rusqlite::Result<()> {
+pub fn touch_session(conn: &Connection, s: &Session, t: f64) -> rusqlite::Result<()> {
     let name = s.name.as_deref().unwrap_or(&s.fallback_name);
     conn.execute(
         "INSERT INTO sessions(id, name, cwd, profile, created_at, updated_at) VALUES(?1, ?2, ?3, ?4, ?5, ?5)
@@ -194,14 +206,14 @@ fn touch_session(conn: &Connection, s: &Session, t: f64) -> rusqlite::Result<()>
 }
 
 fn keep_seconds() -> f64 {
-    util::env_nonempty("PROGRESS_KEEP_HOURS")
+    util::env_nonempty("MOVEON_KEEP_HOURS")
         .and_then(|v| v.trim().parse::<f64>().ok())
         .unwrap_or(24.0)
         * 3600.0
 }
 
 pub struct Store {
-    conn: Connection,
+    pub conn: Connection,
 }
 
 impl Store {
@@ -320,21 +332,49 @@ impl Store {
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let tasks = tx.execute("DELETE FROM tasks WHERE session_id = ?1", [session_id])?;
+        tx.execute("DELETE FROM phases WHERE session_id = ?1", [session_id])?;
         let sessions = tx.execute("DELETE FROM sessions WHERE id = ?1", [session_id])?;
         tx.commit()?;
         Ok(tasks + sessions)
     }
 
-    pub fn delete_finished(&mut self, session_id: Option<&str>) -> rusqlite::Result<usize> {
-        match session_id {
-            Some(id) => self.conn.execute(
-                "DELETE FROM tasks WHERE status != 'running' AND session_id = ?1",
-                [id],
-            ),
-            None => self
-                .conn
-                .execute("DELETE FROM tasks WHERE status != 'running'", []),
+    pub fn delete_finished(&mut self, session_id: &str) -> rusqlite::Result<usize> {
+        self.conn.execute(
+            "DELETE FROM tasks WHERE status != 'running' AND session_id = ?1",
+            [session_id],
+        )
+    }
+
+    pub fn delete_finished_in_profile(&mut self, profile: &str) -> rusqlite::Result<usize> {
+        self.conn.execute(
+            "DELETE FROM tasks WHERE status != 'running' AND session_id IN
+               (SELECT id FROM sessions WHERE profile = ?1)",
+            [profile],
+        )
+    }
+
+    pub fn profiles(&self) -> rusqlite::Result<Vec<String>> {
+        let mut found: BTreeSet<String> = self
+            .conn
+            .prepare_cached("SELECT DISTINCT profile FROM sessions WHERE profile IS NOT NULL")?
+            .query_map([], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        for entry in std::fs::read_dir(util::home())
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if let Some(profile) = name.strip_prefix(".claude-")
+                && entry.path().join("projects").is_dir()
+            {
+                found.insert(profile.to_string());
+            }
         }
+        found.remove(crate::DEFAULT_PROFILE);
+        Ok(std::iter::once(crate::DEFAULT_PROFILE.to_string())
+            .chain(found)
+            .collect())
     }
 
     fn gc(&mut self, t: f64) -> rusqlite::Result<()> {
@@ -345,31 +385,45 @@ impl Store {
         )?;
         self.conn.execute(
             "DELETE FROM sessions WHERE updated_at < ?1
-               AND NOT EXISTS (SELECT 1 FROM tasks WHERE tasks.session_id = sessions.id)",
+               AND NOT EXISTS (SELECT 1 FROM tasks WHERE tasks.session_id = sessions.id)
+               AND (pid IS NULL OR (ended_at < ?1 AND (goal IS NULL OR state = 'done')))",
             [cutoff],
+        )?;
+        self.conn.execute(
+            "DELETE FROM phases WHERE NOT EXISTS (SELECT 1 FROM sessions WHERE sessions.id = phases.session_id)",
+            [],
         )?;
         Ok(())
     }
 
-    pub fn snapshot(&mut self) -> rusqlite::Result<Snapshot> {
+    pub fn snapshot(&mut self, profile: Option<&str>) -> rusqlite::Result<Snapshot> {
         let t = now();
         self.gc(t)?;
         let mut sessions: Vec<SessionView> = self
             .conn
-            .prepare_cached("SELECT id, name, cwd, profile, created_at, updated_at FROM sessions")?
+            .prepare_cached("SELECT * FROM sessions")?
             .query_map([], |r| {
-                let id: String = r.get(0)?;
+                let id: String = r.get("id")?;
+                let track = Track::from_row(r)?;
                 Ok(SessionView {
-                    name: r.get::<_, Option<String>>(1)?.unwrap_or_else(|| id.clone()),
+                    name: r
+                        .get::<_, Option<String>>("name")?
+                        .unwrap_or_else(|| id.clone()),
                     id,
-                    cwd: r.get(2)?,
-                    profile: r.get(3)?,
-                    created_at: r.get(4)?,
-                    updated_at: r.get::<_, Option<f64>>(5)?.unwrap_or(0.0),
+                    cwd: r.get("cwd")?,
+                    profile: r.get("profile")?,
+                    created_at: r.get("created_at")?,
+                    updated_at: r.get::<_, Option<f64>>("updated_at")?.unwrap_or(0.0),
+                    open: track.is_open(),
+                    track,
+                    phases: Vec::new(),
                     tasks: Vec::new(),
                 })
             })?
             .collect::<rusqlite::Result<_>>()?;
+        for s in &mut sessions {
+            s.phases = track::phases(&self.conn, &s.id)?;
+        }
         let mut index: HashMap<String, usize> = sessions
             .iter()
             .enumerate()
@@ -386,21 +440,31 @@ impl Store {
                     id: task.session_id.clone(),
                     name: task.session_id.clone(),
                     cwd: None,
-                    profile: None,
+                    profile: Some(crate::DEFAULT_PROFILE.into()),
                     created_at: None,
                     updated_at: task.updated_at,
+                    track: Track::default(),
+                    open: false,
+                    phases: Vec::new(),
                     tasks: Vec::new(),
                 });
                 sessions.len() - 1
             });
             sessions[i].tasks.push(task);
         }
-        sessions.retain(|s| !s.tasks.is_empty());
+        sessions.retain(|s| {
+            (!s.tasks.is_empty() || s.track.pid.is_some())
+                && profile.is_none_or(|p| s.profile.as_deref() == Some(p))
+        });
         sessions.sort_by(|a, b| {
             b.has_running()
                 .cmp(&a.has_running())
                 .then(b.updated_at.total_cmp(&a.updated_at))
         });
-        Ok(Snapshot { now: t, sessions })
+        Ok(Snapshot {
+            now: t,
+            profiles: self.profiles()?,
+            sessions,
+        })
     }
 }

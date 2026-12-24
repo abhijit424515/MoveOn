@@ -100,7 +100,7 @@ pub fn run(args: RunArgs, session: Session) -> i32 {
     {
         Ok(c) => c,
         Err(e) => {
-            eprintln!("progress: cannot start {}: {e}", args.cmd[0]);
+            eprintln!("moveon: cannot start {}: {e}", args.cmd[0]);
             rep.finish("failed", Some(format!("cannot start: {e}")));
             return 127;
         }
@@ -212,7 +212,7 @@ fn file_size(path: &str) -> f64 {
 
 pub fn watch(args: WatchArgs, session: Session) -> i32 {
     if args.file.is_none() && args.pid.is_none() {
-        eprintln!("progress watch: give --file PATH, --pid PID, or both");
+        eprintln!("moveon watch: give --file PATH, --pid PID, or both");
         return 2;
     }
     let mut rep = Reporter::new(session, args.key);
@@ -369,7 +369,7 @@ fn detach_self(session: &Session) -> i32 {
 fn detach_with(session: &Session, drop_stuck: bool) -> i32 {
     use std::os::unix::process::CommandExt;
     let Ok(exe) = std::env::current_exe() else {
-        eprintln!("progress poll: cannot find own executable");
+        eprintln!("moveon poll: cannot find own executable");
         return 1;
     };
     let mut args = without_flag(std::env::args().skip(1).collect(), "--detach", false);
@@ -378,7 +378,7 @@ fn detach_with(session: &Session, drop_stuck: bool) -> i32 {
     }
     match Command::new(exe)
         .args(args)
-        .env("PROGRESS_SESSION", &session.id)
+        .env("MOVEON_SESSION", &session.id)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -390,7 +390,7 @@ fn detach_with(session: &Session, drop_stuck: bool) -> i32 {
             0
         }
         Err(e) => {
-            eprintln!("progress poll: cannot detach: {e}");
+            eprintln!("moveon poll: cannot detach: {e}");
             1
         }
     }

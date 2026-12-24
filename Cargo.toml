@@ -1,8 +1,8 @@
 [package]
-name = "progress"
+name = "moveon"
 version = "0.1.0"
 edition = "2024"
-description = "Local progress board for long-running jobs"
+description = "Track what every Claude Code session is for, and when it can be closed"
 
 [dependencies]
 clap = { version = "4.6.10", default-features = false, features = ["std", "derive", "env", "help", "usage", "error-context"] }

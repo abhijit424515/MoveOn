@@ -1,0 +1,6 @@
+{
+  "name": "move-on",
+  "version": "0.1.0",
+  "author": { "name": "abhijit424515" },
+  "description": "Names every Claude Code session after its goal, requires phases with a clear finish, and shows all sessions on one board"
+}

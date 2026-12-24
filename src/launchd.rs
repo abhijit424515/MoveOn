@@ -5,8 +5,8 @@ use std::process::{Command, Stdio};
 use std::thread;
 use std::time::Duration;
 
-const LABEL: &str = "local.progress-board";
-const SKILL_MD: &str = include_str!("../assets/SKILL.md");
+const LABEL: &str = "local.moveon";
+const SKILL_MD: &str = include_str!("../plugin/skills/move-on/SKILL.md");
 
 fn plist_path() -> PathBuf {
     util::home().join(format!("Library/LaunchAgents/{LABEL}.plist"))
@@ -24,8 +24,8 @@ fn xml_escape(s: &str) -> String {
 }
 
 fn env_entries(port: u16) -> String {
-    let mut vars = vec![("PROGRESS_PORT".to_string(), port.to_string())];
-    for name in ["PROGRESS_DB", "PROGRESS_KEEP_HOURS"] {
+    let mut vars = vec![("MOVEON_PORT".to_string(), port.to_string())];
+    for name in ["MOVEON_DB", "MOVEON_KEEP_HOURS"] {
         if let Some(v) = util::env_nonempty(name) {
             vars.push((name.to_string(), v));
         }
@@ -81,7 +81,7 @@ fn bootout() {
 }
 
 pub fn port() -> u16 {
-    util::env_nonempty("PROGRESS_PORT")
+    util::env_nonempty("MOVEON_PORT")
         .and_then(|p| p.trim().parse().ok())
         .unwrap_or(7777)
 }
@@ -89,7 +89,7 @@ pub fn port() -> u16 {
 fn install_server() -> Result<(), Box<dyn Error>> {
     let exe = std::env::current_exe()?;
     let exe = exe.canonicalize().unwrap_or(exe);
-    let data_dir = util::home().join(".local/share/progress");
+    let data_dir = util::home().join(".local/share/moveon");
     std::fs::create_dir_all(&data_dir)?;
     let path = plist_path();
     if let Some(dir) = path.parent() {
@@ -121,7 +121,7 @@ fn install_skill(skills_dir: Option<PathBuf>) -> Result<(), Box<dyn Error>> {
             util::env_nonempty("CLAUDE_CONFIG_DIR").map(|d| PathBuf::from(d).join("skills"))
         })
         .unwrap_or_else(|| util::home().join(".claude/skills"))
-        .join("progress");
+        .join("move-on");
     std::fs::create_dir_all(&dir)?;
     let file = dir.join("SKILL.md");
     std::fs::write(&file, SKILL_MD)?;
@@ -133,7 +133,10 @@ pub fn install(skills_dir: Option<PathBuf>, skill_only: bool) -> Result<(), Box<
     if !skill_only {
         install_server()?;
     }
-    install_skill(skills_dir)
+    if skill_only || skills_dir.is_some() {
+        install_skill(skills_dir)?;
+    }
+    Ok(())
 }
 
 pub fn uninstall() -> Result<(), Box<dyn Error>> {
@@ -149,8 +152,8 @@ pub fn uninstall() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-pub fn open() -> Result<(), Box<dyn Error>> {
-    let url = format!("http://127.0.0.1:{}", port());
+pub fn open(profile: &str) -> Result<(), Box<dyn Error>> {
+    let url = format!("http://127.0.0.1:{}/{profile}", port());
     let status = Command::new("open").arg(&url).status()?;
     if !status.success() {
         return Err(format!("open {url} failed").into());

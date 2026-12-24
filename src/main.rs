@@ -1,7 +1,10 @@
+mod hook;
 mod launchd;
+mod plan;
 mod runner;
 mod server;
 mod store;
+mod track;
 mod util;
 
 use clap::{Args, Parser, Subcommand};
@@ -11,9 +14,9 @@ use store::{Session, Snapshot, Store, TaskUpdate};
 
 #[derive(Parser)]
 #[command(
-    name = "progress",
+    name = "moveon",
     version,
-    about = "Report long-running work to the local progress board (http://127.0.0.1:7777)"
+    about = "Track what every Claude Code session is for, its phases, and its long-running work (http://127.0.0.1:7777)"
 )]
 struct Cli {
     #[command(subcommand)]
@@ -24,7 +27,7 @@ struct Cli {
 pub struct SessionOpts {
     #[arg(
         long,
-        env = "PROGRESS_SESSION",
+        env = "MOVEON_SESSION",
         help = "Session id (default: $CLAUDE_CODE_SESSION_ID, else \"terminal\")"
     )]
     pub session: Option<String>,
@@ -163,7 +166,7 @@ pub struct RmArgs {
     #[arg(
         long,
         requires = "finished",
-        help = "With --finished, remove finished tasks of every session"
+        help = "With --finished, remove finished tasks of every session in this account"
     )]
     all_sessions: bool,
     #[arg(long, help = "Remove this session's block and all its tasks")]
@@ -175,17 +178,50 @@ pub struct RmArgs {
 #[derive(Args)]
 pub struct NameArgs {
     name: String,
-    #[arg(long, env = "PROGRESS_SESSION")]
+    #[arg(long, env = "MOVEON_SESSION")]
+    session: Option<String>,
+}
+
+#[derive(Args)]
+pub struct PlanArgs {
+    #[arg(long, value_parser = plan::parse_kind, help = "fix, review, task, idea or ask (ask needs no phases)")]
+    kind: String,
+    #[arg(
+        long,
+        help = "Repository or product the work belongs to, e.g. backend-connectors"
+    )]
+    project: Option<String>,
+    #[arg(
+        long = "ref",
+        help = "Ticket or pull request, e.g. NEX-23042 or backend-connectors#3081"
+    )]
+    reference: Option<String>,
+    #[arg(long, value_parser = plan::parse_goal, help = "What this session achieves, at most 40 characters")]
+    goal: String,
+    #[arg(long, help = "Observable condition that closes the session")]
+    done_when: Option<String>,
+    #[arg(long, env = "MOVEON_SESSION")]
+    session: Option<String>,
+}
+
+#[derive(Args)]
+pub struct WaitArgs {
+    #[arg(help = "What the session is waiting for, e.g. \"review of #3081\"")]
+    on: String,
+    #[arg(long, env = "MOVEON_SESSION")]
     session: Option<String>,
 }
 
 #[derive(Args)]
 pub struct LsArgs {
-    #[arg(long, help = "List every session, not just this one")]
+    #[arg(
+        long,
+        help = "List every session of this Claude account, not just this one"
+    )]
     all: bool,
     #[arg(long, help = "Print the board state as JSON")]
     json: bool,
-    #[arg(long, env = "PROGRESS_SESSION")]
+    #[arg(long, env = "MOVEON_SESSION")]
     session: Option<String>,
 }
 
@@ -193,7 +229,7 @@ pub struct LsArgs {
 pub struct ServeArgs {
     #[arg(long, default_value = "127.0.0.1")]
     host: String,
-    #[arg(long, env = "PROGRESS_PORT", default_value_t = 7777)]
+    #[arg(long, env = "MOVEON_PORT", default_value_t = 7777)]
     port: u16,
 }
 
@@ -201,10 +237,10 @@ pub struct ServeArgs {
 pub struct InstallArgs {
     #[arg(
         long,
-        help = "Skills folder (default: $CLAUDE_CONFIG_DIR/skills, else ~/.claude/skills)"
+        help = "Also write the skill into this skills folder, for agents without the plugin"
     )]
     skills_dir: Option<PathBuf>,
-    #[arg(long, help = "Only write the Claude Code skill, not the launchd agent")]
+    #[arg(long, help = "Only write the skill, not the launchd agent")]
     skill_only: bool,
 }
 
@@ -232,17 +268,25 @@ enum Cmd {
     Rm(RmArgs),
     #[command(about = "Name this session's block on the board")]
     Name(NameArgs),
+    #[command(about = "Say what this session is for and when it is finished")]
+    Plan(PlanArgs),
+    #[command(about = "Say that only an outside event is left, until the next prompt")]
+    Wait(WaitArgs),
+    #[command(about = "Handle a Claude Code hook event from stdin", hide = true)]
+    Hook,
     #[command(about = "List tasks")]
     Ls(LsArgs),
     #[command(about = "Run the board server")]
     Serve(ServeArgs),
-    #[command(about = "Open the board in the browser")]
+    #[command(about = "Open this Claude account's board in the browser")]
     Open,
-    #[command(about = "Install the launchd agent and the Claude Code skill")]
+    #[command(about = "Install the launchd agent")]
     Install(InstallArgs),
     #[command(about = "Remove the launchd agent")]
     Uninstall,
 }
+
+pub const DEFAULT_PROFILE: &str = "work";
 
 fn session_id(given: Option<&str>) -> String {
     given
@@ -253,7 +297,7 @@ fn session_id(given: Option<&str>) -> String {
 }
 
 fn profile() -> String {
-    if let Some(p) = util::env_nonempty("PROGRESS_PROFILE") {
+    if let Some(p) = util::env_nonempty("MOVEON_PROFILE") {
         return p;
     }
     if let Some(dir) = util::env_nonempty("CLAUDE_CONFIG_DIR")
@@ -262,14 +306,11 @@ fn profile() -> String {
     {
         let name = dir.strip_prefix(".claude-").unwrap_or(&dir);
         let name = name.strip_prefix('.').unwrap_or(name);
-        if !name.is_empty() {
+        if !name.is_empty() && name != "claude" {
             return name.to_string();
         }
     }
-    if std::env::var_os("CLAUDECODE").is_some() {
-        return "claude".into();
-    }
-    "terminal".into()
+    DEFAULT_PROFILE.into()
 }
 
 fn session(id: Option<&str>, name: Option<String>) -> Session {
@@ -277,7 +318,7 @@ fn session(id: Option<&str>, name: Option<String>) -> Session {
     let cwd = std::env::current_dir()
         .ok()
         .map(|p| p.to_string_lossy().into_owned());
-    let fallback_name = util::env_nonempty("PROGRESS_SESSION_NAME")
+    let fallback_name = util::env_nonempty("MOVEON_SESSION_NAME")
         .or_else(|| cwd.as_deref().and_then(util::basename))
         .unwrap_or_else(|| id.clone());
     Session {
@@ -320,6 +361,17 @@ fn print_listing(snap: &Snapshot) {
             s.id,
             s.cwd.as_deref().unwrap_or("")
         );
+        if let Some(state) = &s.track.state {
+            let on = s.track.waiting_on.as_deref().unwrap_or("");
+            let open = if s.open { "open" } else { "closed" };
+            println!("  {state} {on} ({open})");
+        }
+        if let Some(d) = &s.track.done_when {
+            println!("  done when: {d}");
+        }
+        for p in &s.phases {
+            println!("  {}. {}  {}", p.id, p.subject, p.status);
+        }
         for t in &s.tasks {
             let mut parts = vec![t.key.clone(), t.shown_status.clone()];
             if let Some(title) = &t.title {
@@ -358,11 +410,15 @@ fn print_listing(snap: &Snapshot) {
 type Res<T> = Result<T, Box<dyn std::error::Error>>;
 
 fn ls(args: LsArgs) -> Res<()> {
-    let mut snap = Store::open()?.snapshot()?;
-    if !args.all {
+    let mut store = Store::open()?;
+    let snap = if args.all {
+        store.snapshot(Some(&profile()))?
+    } else {
         let id = session_id(args.session.as_deref());
+        let mut snap = store.snapshot(None)?;
         snap.sessions.retain(|s| s.id == id);
-    }
+        snap
+    };
     if args.json {
         println!("{}", serde_json::to_string_pretty(&snap)?);
     } else {
@@ -377,7 +433,11 @@ fn rm(args: RmArgs) -> Res<()> {
     let removed = if args.session_all {
         store.delete_session(&id)?
     } else if args.finished {
-        store.delete_finished(if args.all_sessions { None } else { Some(&id) })?
+        if args.all_sessions {
+            store.delete_finished_in_profile(&profile())?
+        } else {
+            store.delete_finished(&id)?
+        }
     } else if let Some(key) = &args.key {
         store.delete_task(&id, key)?
     } else {
@@ -405,6 +465,35 @@ fn set(args: SetArgs) -> Res<()> {
     Ok(())
 }
 
+fn set_plan(args: PlanArgs) -> Res<()> {
+    let done_when = args.done_when.filter(|d| !d.trim().is_empty());
+    if args.kind != "ask" && done_when.is_none() {
+        return Err("give --done-when: the observable condition that closes this session".into());
+    }
+    let s = session(args.session.as_deref(), None);
+    let mut store = Store::open()?;
+    store.set_plan(
+        &s,
+        &track::NewPlan {
+            kind: args.kind,
+            project: args.project.filter(|p| !p.trim().is_empty()),
+            reference: args.reference.filter(|r| !r.trim().is_empty()),
+            goal: args.goal,
+            done_when,
+        },
+    )?;
+    println!("{}", store.refresh_title(&s.id)?.unwrap_or_default());
+    Ok(())
+}
+
+fn wait(args: WaitArgs) -> Res<()> {
+    let id = session_id(args.session.as_deref());
+    if Store::open()?.set_waiting(&id, Some(args.on.trim()))? == 0 {
+        return Err("this session has no plan yet; run moveon plan first".into());
+    }
+    Ok(())
+}
+
 fn finish(args: FinishArgs, status: &str) -> Res<()> {
     let s = args.session.resolve();
     Store::open()?.finish_task(&s, &args.key, status, args.note.as_deref())?;
@@ -415,7 +504,7 @@ fn exit_with(r: Res<()>) -> ExitCode {
     match r {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("progress: {e}");
+            eprintln!("moveon: {e}");
             ExitCode::FAILURE
         }
     }
@@ -446,9 +535,17 @@ fn main() -> ExitCode {
                 .and_then(|mut st| st.touch(&session(a.session.as_deref(), Some(a.name))))
                 .map_err(Into::into),
         ),
+        Cmd::Plan(a) => exit_with(set_plan(a)),
+        Cmd::Wait(a) => exit_with(wait(a)),
+        Cmd::Hook => {
+            if let Err(e) = hook::run() {
+                eprintln!("moveon hook: {e}");
+            }
+            ExitCode::SUCCESS
+        }
         Cmd::Ls(a) => exit_with(ls(a)),
         Cmd::Serve(a) => exit_with(server::serve(&a.host, a.port)),
-        Cmd::Open => exit_with(launchd::open()),
+        Cmd::Open => exit_with(launchd::open(&profile())),
         Cmd::Install(a) => exit_with(launchd::install(a.skills_dir, a.skill_only)),
         Cmd::Uninstall => exit_with(launchd::uninstall()),
     }

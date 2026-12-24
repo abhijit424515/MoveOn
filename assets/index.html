@@ -3,176 +3,667 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Progress</title>
+<title>Move On</title>
+<link rel="icon" href="data:,">
 <style>
-  :root {
-    --bg: #0f1115; --panel: #171a21; --panel-2: #1d212a; --line: #2a2f3a;
-    --text: #e6e8ee; --muted: #8b93a5; --faint: #5d6577;
-    --run: #5b9dff; --done: #3fbf7f; --fail: #ef5b5b; --stale: #d9a441; --orphan: #c06cf0;
-    --mono: ui-monospace, "SF Mono", Menlo, monospace;
-  }
+  :root { --ink: #000; --soft: #6a6a6a; --hair: #dcdcdc; --live: #0a5cff; --good: #00915a; --bad: #e0201b; --side: 350px; color-scheme: light; }
   * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Inter", sans-serif; }
-  header { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 18px; padding: 14px 28px; background: rgba(15,17,21,.92); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); }
-  h1 { margin: 0; font-size: 17px; font-weight: 650; letter-spacing: .2px; }
-  .counts { display: flex; gap: 14px; color: var(--muted); font-size: 13px; }
-  .counts b { color: var(--text); font-weight: 600; }
-  .spacer { flex: 1; }
-  .clock { color: var(--faint); font-size: 12px; font-family: var(--mono); }
-  button { background: none; border: 1px solid var(--line); color: var(--muted); border-radius: 6px; padding: 4px 10px; font: inherit; font-size: 12px; cursor: pointer; }
-  button:hover { color: var(--text); border-color: var(--muted); }
-  .offline { display: none; padding: 8px 28px; background: #3a1d1d; color: #ffb4b4; font-size: 13px; }
-  .offline.show { display: block; }
-  main { padding: 22px 28px 60px; display: grid; gap: 18px; grid-template-columns: repeat(auto-fill, minmax(460px, 1fr)); align-items: start; }
-  .empty { grid-column: 1 / -1; color: var(--muted); padding: 60px 0; text-align: center; }
-  .empty code { font-family: var(--mono); color: var(--text); background: var(--panel); padding: 2px 6px; border-radius: 4px; }
-  .session { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
-  .session.idle { opacity: .72; }
-  .shead { display: flex; align-items: baseline; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--line); background: var(--panel-2); }
-  .sname { font-weight: 650; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .chip { font-size: 11px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
-  .sid { font-family: var(--mono); font-size: 11px; color: var(--faint); }
-  .smeta { padding: 6px 16px 0; font-family: var(--mono); font-size: 11px; color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .x { margin-left: auto; border: none; padding: 0 4px; font-size: 16px; line-height: 1; color: var(--faint); }
-  .tasks { padding: 6px 0 8px; }
-  .task { padding: 10px 16px; display: grid; gap: 6px; border-top: 1px solid transparent; }
-  .task + .task { border-top-color: var(--line); }
-  .trow { display: flex; align-items: center; gap: 10px; }
-  .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--run); }
-  .running .dot { animation: pulse 1.6s ease-in-out infinite; }
-  @keyframes pulse { 50% { opacity: .35; } }
-  .done .dot { background: var(--done); } .failed .dot { background: var(--fail); } .cancelled .dot { background: var(--faint); }
-  .stale .dot { background: var(--stale); } .orphaned .dot { background: var(--orphan); }
-  .ttitle { font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .tkey { font-family: var(--mono); font-size: 11px; color: var(--faint); }
-  .status { font-size: 11px; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); }
-  .failed .status { color: var(--fail); } .done .status { color: var(--done); } .stale .status { color: var(--stale); } .orphaned .status { color: var(--orphan); }
-  .ago { margin-left: auto; color: var(--faint); font-size: 12px; white-space: nowrap; }
-  .bar { height: 6px; background: var(--line); border-radius: 999px; overflow: hidden; }
-  .fill { height: 100%; background: var(--run); border-radius: 999px; transition: width .6s ease; }
-  .done .fill { background: var(--done); } .failed .fill { background: var(--fail); } .stale .fill { background: var(--stale); } .orphaned .fill { background: var(--orphan); }
-  .stats { display: flex; gap: 14px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
-  .stats b { color: var(--text); font-weight: 600; }
-  .steps { display: flex; flex-wrap: wrap; gap: 4px; }
-  .step { font-size: 11.5px; padding: 2px 9px; border-radius: 999px; border: 1px solid var(--line); color: var(--faint); }
-  .step.past { color: var(--muted); border-color: #3a4150; }
-  .step.now { color: #fff; background: var(--run); border-color: var(--run); }
-  .done .step.now { background: var(--done); border-color: var(--done); }
-  .failed .step.now { background: var(--fail); border-color: var(--fail); }
-  .stale .step.now { background: var(--stale); border-color: var(--stale); color: #1b1404; }
-  .soloState { font-size: 12.5px; color: var(--text); }
-  .note { font-family: var(--mono); font-size: 11.5px; color: var(--muted); white-space: pre-wrap; word-break: break-word; max-height: 3.2em; overflow: hidden; }
+  body { margin: 0; height: 100vh; overflow: hidden; background: #fff; color: var(--ink); font: 14.5px/1.45 "Avenir Next", Avenir, "Segoe UI", sans-serif; font-variant-numeric: tabular-nums; }
+  button, input { font: inherit; color: inherit; background: none; border: 0; padding: 0; }
+  button { cursor: pointer; text-align: left; transition: color .16s, background-color .16s, border-color .16s; }
+  ::selection { background: var(--live); color: #fff; }
+  input { caret-color: var(--live); }
+  :focus-visible { outline: 2px solid var(--live); outline-offset: 3px; border-radius: 2px; }
+  canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; touch-action: none; }
+  #path { position: fixed; top: 22px; left: 28px; right: calc(var(--side) + 40px); display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; pointer-events: none; }
+  #path button { pointer-events: auto; color: var(--soft); }
+  #path button:hover { color: var(--live); }
+  #path button:first-child { font-size: 19px; font-weight: 600; color: var(--ink); letter-spacing: -.2px; }
+  #path button:first-child:hover { color: var(--live); }
+  #path button[aria-current] { color: var(--ink); }
+  #path i { color: var(--hair); font-style: normal; }
+  #who { position: fixed; top: 54px; left: 28px; display: flex; gap: 14px; font-size: 13.5px; text-transform: capitalize; }
+  #who a { color: var(--soft); text-decoration: none; transition: color .16s; } #who a:hover { color: var(--live); }
+  #who a[aria-current] { color: var(--ink); font-weight: 600; }
+  #foot { position: fixed; left: 28px; bottom: 20px; display: flex; gap: 18px; font-size: 13px; color: var(--soft); }
+  #foot button { color: var(--ink); font-weight: 600; } #foot button:hover { color: var(--live); }
+  #offline { position: fixed; top: 0; left: 0; right: 0; padding: 7px 28px; background: var(--bad); color: #fff; font-weight: 600; z-index: 2; }
+  [hidden] { display: none !important; }
+
+  aside { scrollbar-width: thin; scrollbar-color: var(--hair) transparent; position: fixed; top: 0; right: 0; bottom: 0; width: var(--side); padding: 20px 28px 28px 20px; overflow-y: auto; background: linear-gradient(90deg, #fff0, #fff 20px); }
+  #find { transition: border-color .16s; width: 100%; padding: 4px 0 7px; border-bottom: 1px solid var(--hair); border-radius: 0; }
+  #find:focus { outline: 0; border-color: var(--live); }
+  #find::placeholder { color: var(--soft); }
+  h2 { margin: 30px 0 3px; font-size: 33px; line-height: 1.12; font-weight: 200; letter-spacing: -.7px; text-wrap: balance; overflow-wrap: anywhere; }
+  h3 { margin: 26px 0 5px; font-size: 14.5px; font-weight: 600; }
+  p { margin: 0; } .soft { color: var(--soft); }
+  .say { display: flex; gap: 11px; margin-top: 18px; } .say b { display: block; font-weight: 600; }
+  ul { list-style: none; margin: 0; padding: 0; }
+  .item { display: flex; align-items: baseline; gap: 11px; width: 100%; padding: 5px 0; }
+  .item .n { margin-left: auto; padding-left: 10px; color: var(--soft); white-space: nowrap; font-size: 13.5px; }
+  button.item:hover, button.item:hover .n, button.item[aria-pressed="true"], button.item[aria-pressed="true"] .n { color: var(--live); }
+  .item, .n { transition: color .16s; }
+  .g { transition: transform .28s cubic-bezier(.16, 1, .3, 1); flex: none; position: relative; top: 1px; width: 11px; height: 11px; border-radius: 50%; border: 1.75px solid var(--ink); }
+  .say .g { top: 5px; }
+  .item:hover .g:not(.working), .item:focus-visible .g:not(.working) { transform: scale(1.35); }
+  .g.working { animation: turn 1.5s linear infinite; }
+  @keyframes turn { to { rotate: 1turn; } }
+  .in { animation: focus-in .2s cubic-bezier(.16, 1, .3, 1) var(--d, 0ms) backwards; }
+  @keyframes focus-in { from { opacity: .3; } }
+  .g.needs, .g.project, .g.dot { background: var(--ink); }
+  .g.noplan { border-style: dashed; border-width: 1.5px; }
+  .g.working { border-color: var(--live) var(--live) var(--live) var(--hair); }
+  .g.close, .g.completed { background: var(--good); border-color: var(--good); }
+  .g.finished { background: #c4c4c4; border-color: #c4c4c4; }
+  .g.pending { border-color: #a5a5a5; }
+  .g.in_progress { border-color: var(--live); }
+  .g.failed { background: var(--bad); border-color: var(--bad); }
+  .now { font-weight: 600; } .past { color: var(--soft); }
+  .job { padding: 5px 0; } .job div:first-child { display: flex; justify-content: space-between; gap: 12px; }
+  .bar { height: 2px; margin: 5px 0 4px; background: var(--hair); } .bar div { height: 100%; background: var(--live); }
+  .bar.done div { background: var(--good); } .bar.failed div, .bar.orphaned div { background: var(--bad); }
+  .job.failed span:last-child, .job.orphaned span:last-child { color: var(--bad); }
+  .acts { display: flex; flex-wrap: wrap; gap: 10px 20px; margin-top: 28px; }
+  .act { padding: 7px 15px; border: 1px solid var(--ink); border-radius: 99px; font-weight: 600; }
+  .act:hover { color: #fff; background: var(--live); border-color: var(--live); }
+  .act.quiet { padding-inline: 0; border-color: transparent; font-weight: 500; color: var(--soft); }
+  .act.quiet:hover { background: none; border-color: transparent; color: var(--bad); }
+  .facts { margin-top: 26px; font-size: 13px; color: var(--soft); }
+
+  @media (prefers-reduced-motion: reduce) {
+    .g, .g.working { animation: none; transition: none; }
+    .in { animation-delay: 0ms; animation-duration: .15s; }
+  }
+  @media (max-width: 860px) {
+    body { height: auto; overflow: auto; }
+    canvas { position: sticky; top: 0; height: 62vh; display: block; }
+    aside { position: relative; width: auto; padding: 16px 22px 60px; background: #fff; }
+    #path { left: 20px; right: 20px; top: 16px; } #who { position: absolute; left: 20px; top: 46px; } #foot { display: none; }
+  }
 </style>
 </head>
 <body>
-<header>
-  <h1>Progress</h1>
-  <div class="counts" id="counts"></div>
-  <div class="spacer"></div>
-  <button id="clear" title="Remove every finished task">Clear finished</button>
-  <span class="clock" id="clock"></span>
-</header>
-<div class="offline" id="offline">Board server is not answering. Retrying…</div>
-<main id="board"></main>
+<canvas id="graph" aria-hidden="true"></canvas>
+<nav id="path" aria-label="Where you are"></nav>
+<nav id="who" aria-label="Claude account"></nav>
+<div id="foot"><span id="hint"></span><button id="fit" hidden>Recentre</button></div>
+<aside><input id="find" type="search" placeholder="Find a session" aria-label="Find a session"><div id="info"></div></aside>
+<div id="offline" role="status" hidden>The board server is not answering. Trying again every 3 seconds.</div>
 <script>
-const IST = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
-const ISTDAY = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false });
+const STATES = { needs: "Needs you", close: "Ready to close", noplan: "No plan", waiting: "Waiting", working: "Working", finished: "Finished" };
+const ORDER = Object.keys(STATES);
+const INK = "#000", HAIR = "#d4d4d4", LIVE = "#0a5cff", GOOD = "#00915a", BAD = "#e0201b", FONT = '"Avenir Next", Avenir, "Segoe UI", sans-serif';
+const TAU = Math.PI * 2, TOP = -Math.PI / 2;
+const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-const home = p => (p || "").replace(/^\/Users\/[^/]+/, "~");
+const IST = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false });
+const still = matchMedia("(prefers-reduced-motion: reduce)");
+const canvas = $("graph"), ctx = canvas.getContext("2d");
 
-function dur(s) {
-  s = Math.max(0, Math.round(s));
-  if (s < 60) return s + "s";
-  if (s < 3600) return Math.floor(s / 60) + "m " + String(s % 60).padStart(2, "0") + "s";
-  if (s < 86400) return Math.floor(s / 3600) + "h " + String(Math.floor(s % 3600 / 60)).padStart(2, "0") + "m";
-  return Math.floor(s / 86400) + "d " + Math.floor(s % 86400 / 3600) + "h";
-}
-function bytes(n) {
-  const u = ["B", "KB", "MB", "GB", "TB"]; let i = 0;
-  while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
-  return (i ? n.toFixed(n < 10 ? 2 : 1) : n) + " " + u[i];
-}
-const isBytes = u => /^(bytes?|b)$/i.test(u || "");
-const num = (n, u) => isBytes(u) ? bytes(n) : (Math.round(n * 100) / 100).toLocaleString("en-IN");
+const profile = decodeURIComponent(location.pathname.slice(1)) || localStorage.getItem("profile") || "work";
+localStorage.setItem("profile", profile);
+history.replaceState(null, "", "/" + encodeURIComponent(profile) + location.hash);
+document.title = `Move On, ${profile}`;
 
-function stats(t) {
-  const out = [];
-  if (t.pct != null) out.push(`<b>${t.pct.toFixed(t.pct < 10 ? 1 : 0)}%</b>`);
-  if (t.current != null && t.total != null) out.push(`${num(t.current, t.unit)} / ${num(t.total, t.unit)}${isBytes(t.unit) || !t.unit ? "" : " " + esc(t.unit)}`);
-  else if (t.current != null) out.push(`${num(t.current, t.unit)}${isBytes(t.unit) || !t.unit ? "" : " " + esc(t.unit)}`);
-  if (t.rate && t.shown_status === "running") out.push(isBytes(t.unit) ? bytes(t.rate) + "/s" : (Math.round(t.rate * 100) / 100) + (t.unit ? " " + esc(t.unit) : "") + "/s");
-  if (t.eta_s != null) out.push(`ETA ${dur(t.eta_s)}`);
-  return out.length ? `<div class="stats">${out.join("<span>·</span>")}</div>` : "";
+const nodes = new Map();
+let list = [], snap = null, last = "", focus = "root", hover = null, only = null, find = "";
+let shownView = null;
+let W = 0, H = 0, side = 350, heat = 0, moved = false, frame = 0, before = 0;
+const cam = { x: 0, y: 0, z: 1 };
+
+function ago(s) {
+  if (s < 60) return "now";
+  if (s < 3600) return Math.floor(s / 60) + "m";
+  if (s < 86400) return Math.floor(s / 3600) + "h";
+  return Math.floor(s / 86400) + "d";
 }
 
-function steps(t) {
-  if (t.states && t.states.length) {
-    const at = t.states.indexOf(t.state);
-    return `<div class="steps">${t.states.map((s, i) => `<span class="step ${i === at ? "now" : i < at ? "past" : ""}">${esc(s)}</span>`).join("")}</div>`;
+function stateOf(s) {
+  if (s.state == null && s.goal == null && !s.open) return s.tasks.some(t => t.shown_status === "running") ? "working" : "finished";
+  if (s.state === "done") return s.open ? "close" : "finished";
+  if (s.state === "waiting") return "waiting";
+  if (s.state === "working" && s.open) return "working";
+  if (!s.goal) return s.open ? "noplan" : "finished";
+  return "needs";
+}
+
+const jobState = t => ({ done: "completed", failed: "failed", orphaned: "failed" })[t.shown_status] || "in_progress";
+const jobPct = t => t.shown_status === "done" ? 1 : Math.min(1, Math.max(0, (t.pct ?? 0) / 100));
+
+function build(state) {
+  const next = new Map();
+  const put = (id, level, parent, data) => {
+    const n = nodes.get(id) || { id, a: 0, fresh: true, vx: 0, vy: 0 };
+    if (snap && !n.fresh && n.st !== data.st) {
+      const color = ["close", "completed"].includes(data.st) ? GOOD : data.st === "failed" ? BAD : null;
+      if (color) ripples.push({ node: n, at: performance.now(), color });
+    }
+    Object.assign(n, { level, parent, kids: [] }, data);
+    next.set(id, n);
+    if (parent) parent.kids.push(n);
+    return n;
+  };
+  const root = put("root", 0, null, { name: "Move On", r: 7, q: 1500 });
+  const shaped = state.sessions.map(s => {
+    const repo = (s.reference || "").includes("#") ? s.reference.split("#")[0] : null;
+    return { s, st: stateOf(s), name: s.goal || s.hint || s.name, group: s.project || repo || "No project", since: s.state_at || s.updated_at };
+  }).sort((a, b) => ORDER.indexOf(a.st) - ORDER.indexOf(b.st) || a.since - b.since);
+  for (const x of shaped) {
+    const pid = "p:" + x.group, proj = next.get(pid) || put(pid, 1, root, { name: x.group, q: 1100 });
+    const done = x.s.phases.filter(p => p.status === "completed").length;
+    const n = put("s:" + x.s.id, 2, proj, { ...x, r: 8.5, q: 560, share: x.s.phases.length ? done / x.s.phases.length : 0 });
+    x.s.phases.forEach(p => put(`${n.id}/${p.id}`, 3, n, { name: p.subject, st: p.status, r: 3.2, q: 45 }));
+    x.s.tasks.forEach(t => put(`${n.id}/job/${t.key}`, 3, n, { name: t.title || t.key, st: jobState(t), job: t, share: jobPct(t), r: 3.2, q: 45 }));
   }
-  return t.state ? `<div class="soloState">${esc(t.state)}</div>` : "";
+  root.kids.forEach(p => p.r = 10 + Math.sqrt(p.kids.length) * 2);
+  const grew = [...next.values()].some(n => n.fresh) || next.size !== nodes.size;
+  nodes.clear(); next.forEach((n, id) => nodes.set(id, n));
+  list = [...nodes.values()];
+  place(root);
+  if (grew) heat = Math.max(heat, snap ? .35 : 1);
+  if (!snap) while (heat > .02) step();
+  list.forEach(n => { n.px ??= n.parent?.px ?? n.x; n.py ??= n.parent?.py ?? n.y; });
 }
 
-function task(t, now) {
-  const st = t.shown_status;
-  const label = { running: "", stale: "stale", orphaned: "process gone", done: "done", failed: "failed", cancelled: "cancelled" }[st] ?? st;
-  const when = t.finished_at ? `${ISTDAY.format(new Date(t.finished_at * 1000))} IST` : `${dur(now - t.updated_at)} ago`;
-  return `<div class="task ${st}">
-    <div class="trow"><span class="dot"></span>
-      <span class="ttitle">${esc(t.title || t.key)}</span>${t.title ? `<span class="tkey">${esc(t.key)}</span>` : ""}
-      ${label ? `<span class="status">${label}</span>` : ""}
-      <span class="ago" title="started ${ISTDAY.format(new Date(t.created_at * 1000))} IST · running ${dur((t.finished_at || now) - t.created_at)}">${when}</span>
-      <button class="x" data-del-task="${esc(t.session_id)}|${esc(t.key)}" title="Remove">×</button>
-    </div>
-    ${t.pct != null ? `<div class="bar"><div class="fill" style="width:${Math.min(100, t.pct)}%"></div></div>` : ""}
-    ${stats(t)}${steps(t)}
-    ${t.note ? `<div class="note">${esc(t.note)}</div>` : ""}
-  </div>`;
+function place(root) {
+  const spread = (n, angle, arc, len) => n.kids.forEach((k, i) => {
+    const t = angle + arc * ((i + .5) / n.kids.length - .5);
+    if (k.fresh) { k.x = n.x + Math.cos(t) * len; k.y = n.y + Math.sin(t) * len; k.fresh = false; }
+    spread(k, t, k.level === 1 ? TAU * .7 : TAU * .8, k.level === 1 ? 110 : 30);
+  });
+  if (root.fresh) { root.x = root.y = 0; root.fresh = false; }
+  spread(root, TOP, TAU, 240);
 }
 
-function render(state) {
-  const now = state.now, all = state.sessions.flatMap(s => s.tasks);
-  const c = k => all.filter(t => t.shown_status === k).length;
-  document.getElementById("counts").innerHTML =
-    `<span><b>${c("running")}</b> running</span><span><b>${c("stale") + c("orphaned")}</b> stale</span><span><b>${c("failed")}</b> failed</span><span><b>${c("done")}</b> done</span>`;
-  const board = document.getElementById("board");
-  if (!state.sessions.length) {
-    board.innerHTML = `<div class="empty">Nothing running. Try <code>progress run demo -- sleep 5</code></div>`;
-    return;
+function step() {
+  heat *= .977;
+  for (let i = 0; i < list.length; i++) {
+    const a = list[i];
+    for (let j = i + 1; j < list.length; j++) {
+      const b = list[j];
+      let dx = b.x - a.x, dy = b.y - a.y, d = dx * dx + dy * dy;
+      if (d > 360000) continue;
+      if (d < 1) { dx = .5 - (i % 2); dy = .5 - (j % 2); d = 1; }
+      d = Math.max(d, 60);
+      const f = heat / d;
+      a.vx -= dx * f * b.q; a.vy -= dy * f * b.q; b.vx += dx * f * a.q; b.vy += dy * f * a.q;
+    }
   }
-  board.innerHTML = state.sessions.map(s => {
-    const active = s.tasks.some(t => t.shown_status === "running");
-    return `<section class="session ${active ? "" : "idle"}">
-      <div class="shead"><span class="sname">${esc(s.name)}</span><span class="chip">${esc(s.profile)}</span>
-        <span class="sid" title="${esc(s.id)}">${esc(s.id.slice(0, 8))}</span>
-        <button class="x" data-del-session="${esc(s.id)}" title="Remove this session's block">×</button></div>
-      ${s.cwd ? `<div class="smeta" title="${esc(s.cwd)}">${esc(home(s.cwd))}</div>` : ""}
-      <div class="tasks">${s.tasks.slice().sort((a, b) => (a.shown_status === "running" ? 0 : 1) - (b.shown_status === "running" ? 0 : 1) || b.updated_at - a.updated_at).map(t => task(t, now)).join("")}</div>
-    </section>`;
-  }).join("");
+  for (const n of list) {
+    const p = n.parent;
+    if (!p) continue;
+    const len = [0, 200, 100, 26][n.level], dx = n.x + n.vx - p.x - p.vx, dy = n.y + n.vy - p.y - p.vy, d = Math.hypot(dx, dy) || 1;
+    const f = (d - len) / d * heat * .8, mine = n.level === 3 ? .97 : .82;
+    n.vx -= dx * f * mine; n.vy -= dy * f * mine; p.vx += dx * f * (1 - mine); p.vy += dy * f * (1 - mine);
+  }
+  for (const n of list) {
+    n.vx *= .6; n.vy *= .6;
+    if (n.level === 0 || n === drag?.node) { n.vx = n.vy = 0; continue; }
+    n.x += n.vx; n.y += n.vy;
+  }
+}
+
+const at = () => nodes.get(focus) || nodes.get("root");
+const within = (n, f) => { for (; n; n = n.parent) if (n === f) return true; return false; };
+const usable = () => ({ w: Math.max(200, W - side), h: H });
+const dial = () => { const u = usable(); return Math.min(u.w * .27, u.h * .27, 235); };
+const SESSION_ZOOM = 2.6;
+
+function targets() {
+  const f = at();
+  for (const n of list) { n.tx = n.x; n.ty = n.y; }
+  if (f.level === 2) {
+    const R = dial() / SESSION_ZOOM, phases = f.kids.filter(k => !k.job), jobs = f.kids.filter(k => k.job);
+    phases.forEach((k, i) => { k.angle = TOP + TAU * i / phases.length; k.tx = f.x + Math.cos(k.angle) * R; k.ty = f.y + Math.sin(k.angle) * R; });
+    jobs.forEach((k, i) => { k.angle = TOP + (i - (jobs.length - 1) / 2) * 1.5; k.tx = f.x + Math.cos(k.angle) * R * .56; k.ty = f.y + Math.sin(k.angle) * R * .56; });
+    const p = f.parent, c = phases.length;
+    let t = Math.atan2(p.y - f.y, p.x - f.x);
+    if (c) t = TOP + (Math.round((t - TOP) / TAU * c - .5) + .5) * TAU / c;
+    const far = R + 125 / SESSION_ZOOM;
+    p.tx = f.x + Math.cos(t) * far; p.ty = f.y + Math.sin(t) * far;
+  } else if (f.level === 1) {
+    const t = Math.atan2(-f.y, -f.x), reach = Math.max(60, ...list.filter(n => n !== f && within(n, f)).map(n => Math.hypot(n.x - f.x, n.y - f.y)));
+    const far = Math.min(Math.hypot(f.x, f.y), reach + 45), r = f.parent;
+    r.tx = f.x + Math.cos(t) * far; r.ty = f.y + Math.sin(t) * far;
+  }
+  return f;
+}
+
+function aim(f) {
+  const u = usable();
+  if (f.level === 2) return { x: f.x, y: f.y, z: SESSION_ZOOM };
+  const shown = list.filter(n => within(n, f) || n === f.parent), xs = shown.map(n => n.tx), ys = shown.map(n => n.ty);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const pad = side ? 190 : 110, z = Math.min((u.w - pad) / Math.max(1, x1 - x0), (u.h - pad) / Math.max(1, y1 - y0), f.level ? 2.1 : 1.6);
+  return { x: (x0 + x1) / 2, y: (y0 + y1) / 2, z: Math.max(.15, z) };
+}
+
+function presence(n, f) {
+  if (within(n, f)) return f.level === 0 && n.level === 3 ? .5 : 1;
+  return n === f.parent ? .22 : 0;
+}
+
+const matches = n => n.level === 2 && (!only || n.st === only) && (!find || [n.name, n.group, n.s.reference, n.s.done_when, ...n.s.phases.map(p => p.subject)].join(" ").toLowerCase().includes(find));
+const toScreen = (x, y) => ({ x: (x - cam.x) * cam.z + usable().w / 2, y: (y - cam.y) * cam.z + H / 2 });
+const radius = (n, z = cam.z) => (n === at() && n.level === 2 ? 11 : n.r) * Math.pow(Math.max(z, .5), .55) * (n.level === 3 && at().level === 2 ? 1.25 : 1);
+
+const goal = { x: 0, y: 0, z: 1 }, pace = { x: 0, y: 0, z: 0 };
+const REST_AFTER = 120000, CALM_AFTER = 4000;
+let touched = performance.now(), air = 0, due = 0, asleep = true, busy = true, pointer = null, ripples = [];
+const touch = () => { touched = performance.now(); wake(); };
+
+function seed(id) {
+  let h = 2166136261;
+  for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619);
+  return [(h >>> 0) % 628 / 100, (h >>> 9) % 628 / 100];
+}
+
+function loop(t) {
+  frame = 0;
+  if (!snap) return;
+  if (!busy && t - touched > CALM_AFTER && t - before < 30) return wake();
+  if (asleep) { before = t - 16; asleep = false; }
+  const dt = Math.min(150, Math.max(1, t - before)), quiet = still.matches; before = t;
+  const beats = Math.ceil(dt / 16), sec = dt / beats / 1000;
+  const soft = ms => 1 - Math.exp(-dt / ms);
+  for (due = Math.min(due + dt, 50); due >= 16; due -= 16) if (heat > .004) step();
+  const f = targets(), deep = f.level === 2, hot = nodes.get(hover), searching = !!(only || find);
+  busy = heat > .004 || !!drag || ripples.length > 0;
+  air += ((!quiet && t - touched < REST_AFTER ? 1 : 0) - air) * soft(900);
+  const ease = (n, key, to, ms) => { const gap = to - n[key]; if (Math.abs(gap) > .004) busy = true; n[key] += gap * soft(ms); };
+
+  if (!moved) Object.assign(goal, aim(f));
+  if (quiet) Object.assign(cam, goal);
+  else {
+    const spring = (from, to, key) => { pace[key] += (72 * (to - from) - 17 * pace[key]) * sec; return from + pace[key] * sec; };
+    for (let i = 0; i < beats; i++) { cam.x = spring(cam.x, goal.x, "x"); cam.y = spring(cam.y, goal.y, "y"); cam.z = Math.exp(spring(Math.log(cam.z), Math.log(goal.z), "z")); }
+    busy ||= Math.hypot(goal.x - cam.x, goal.y - cam.y) * cam.z > .2 || Math.abs(goal.z / cam.z - 1) > .001;
+  }
+
+  for (const n of list) {
+    if (n.l === undefined) { const [h1, h2] = seed(n.id); Object.assign(n, { h1, h2, l: 0, f_: 1, k: 0, arc: 0, r_: 0, e: 0, halo: 0, amp: 0, ox: 0, oy: 0, lx: 0, ly: 0, t_: 0, ux: 0, uy: 0 }); }
+    const p = n.parent, waiting = !quiet && t < (n.wait || 0), held = n === drag?.node && drag.far >= 5, here = deep && within(n, f);
+    busy ||= waiting;
+    const orbits = n.level === 3;
+    if (!waiting || n.gx === undefined) { n.gx = n.tx; n.gy = n.ty; if (orbits) { n.hx = n.tx - p.tx; n.hy = n.ty - p.ty; } }
+    if (orbits) { n.gx = p.gx + n.hx; n.gy = p.gy + n.hy; }
+    if (held && deep) { n.px = cam.x + (drag.x - usable().w / 2) / cam.z; n.py = cam.y + (drag.y - H / 2) / cam.z; n.ux = n.uy = 0; n.turn = undefined; }
+    else if (held || quiet) { n.px = n.gx; n.py = n.gy; n.ux = n.uy = 0; n.turn = undefined; }
+    else if (orbits) {
+      const toward = Math.atan2(n.hy, n.hx), far = Math.hypot(n.hx, n.hy);
+      if (n.turn === undefined) {
+        n.reach = Math.hypot(n.px - p.px, n.py - p.py); n.turn = n.reach > 1 ? Math.atan2(n.py - p.py, n.px - p.px) : toward; n.ux = n.uy = 0;
+      }
+      const arcTo = n.turn + Math.atan2(Math.sin(toward - n.turn), Math.cos(toward - n.turn));
+      for (let i = 0; i < beats; i++) {
+        n.ux += (120 * (arcTo - n.turn) - 21 * n.ux) * sec; n.turn += n.ux * sec;
+        n.uy += (190 * (far - n.reach) - 26 * n.uy) * sec; n.reach += n.uy * sec;
+      }
+      n.px = p.px + Math.cos(n.turn) * n.reach; n.py = p.py + Math.sin(n.turn) * n.reach;
+      busy ||= Math.hypot(n.gx - n.px, n.gy - n.py) * cam.z > .15;
+    }
+    else {
+      for (let i = 0; i < beats; i++) {
+        n.ux += (150 * (n.gx - n.px) - 18.5 * n.ux) * sec; n.uy += (150 * (n.gy - n.py) - 18.5 * n.uy) * sec;
+        n.px += n.ux * sec; n.py += n.uy * sec;
+      }
+      busy ||= Math.hypot(n.gx - n.px, n.gy - n.py) * cam.z > .15;
+    }
+    const related = hot && (n === hot || p === hot || hot.parent === n), lit = related || (searching && matches(n));
+    const edge = hot && (n === hot || p === hot), seen = presence(n, f);
+    if (edge) n.out = n === hot;
+    if (!waiting) { ease(n, "a", seen, seen < n.a ? 90 : 190); ease(n, "r_", radius(n), 130); }
+    if (quiet && seen < n.a) n.a = seen;
+    ease(n, "l", lit ? 1 : 0, lit ? 70 : 170);
+    ease(n, "f_", (hot || searching) && !lit && !(searching && n.level < 2) ? .16 : 1, 140);
+    ease(n, "k", n === f && deep ? 1 : 0, n === f ? 240 : 60);
+    if (quiet) { if (n !== f) n.k = 0; n.arc = n.share || 0; }
+    else ease(n, "arc", n.k > .45 ? n.share || 0 : n.k < .05 ? 0 : n.arc, 300);
+    ease(n, "e", edge ? 1 : 0, edge ? 110 : 170);
+    ease(n, "halo", n === hot && n.level < 3 ? 1 : 0, 110);
+    ease(n, "amp", here ? n.job ? 2.6 : 0 : [0, 4, 5.5, 3.5][n.level], 400);
+    const s = t / 1000, sway = n.amp * air;
+    n.ox = (Math.sin(s * .55 + n.h1) * .7 + Math.sin(s * .93 + n.h2) * .35) * sway + (p && !here ? p.ox * .75 : 0);
+    n.oy = (Math.cos(s * .49 + n.h2) * .7 + Math.sin(s * .87 + n.h1) * .35) * sway + (p && !here ? p.oy * .75 : 0);
+    n.b_ = toScreen(n.px, n.py);
+    n.g_ = { x: (n.tx - goal.x) * goal.z + usable().w / 2, y: (n.ty - goal.y) * goal.z + H / 2, r: radius(n, goal.z) };
+    n.near = Math.max(0, 1 - Math.hypot(n.gx - n.px, n.gy - n.py) * cam.z / 70) * (waiting ? 0 : 1);
+    if (here && orbits) {
+      const now = Math.hypot(n.b_.x - p.b_.x, n.b_.y - p.b_.y), then = Math.hypot(n.g_.x - p.g_.x, n.g_.y - p.g_.y);
+      n.near *= Math.min(1, Math.max(0, (now / Math.max(1, then) - .88) / .1));
+    }
+    if (!hot) {
+      let x = 0, y = 0;
+      if (pointer && !drag && !quiet && n.level && !(here && !n.job)) {
+        const dx = pointer.x - n.b_.x, dy = pointer.y - n.b_.y, d = Math.hypot(dx, dy);
+        if (d < 170 && d > 1) { const w = (1 - d / 170) ** 2 * Math.min(1, d / 45) * 11; x = dx / d * w; y = dy / d * w; }
+      }
+      n.lx += (x - n.lx) * soft(160); n.ly += (y - n.ly) * soft(160);
+    }
+    n.s_ = { x: n.b_.x + n.ox + n.lx, y: n.b_.y + n.oy + n.ly };
+  }
+  ripples = ripples.filter(r => t - r.at < 420);
+  paint(t, f);
+  if (busy || air > .01 || (!quiet && list.some(n => n.st === "working" && n.a > .1))) wake();
+  else asleep = true;
+}
+const wake = () => { frame ||= requestAnimationFrame(loop); };
+
+const rgb = Object.fromEntries([INK, LIVE, GOOD, BAD, "#8c8c8c", "#9a9a9a", "#c4c4c4", "#6a6a6a"].map(c => [c, c.length === 4 ? [...c.slice(1)].map(x => parseInt(x + x, 16)) : [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16))]));
+function mix(a, b, k) {
+  if (k < .01) return a; if (k > .99) return b;
+  const x = rgb[a], y = rgb[b]; return `rgb(${x.map((v, i) => Math.round(v + (y[i] - v) * k)).join()})`;
+}
+function ring(x, y, r, color, width, from = 0, to = TAU, dash = []) {
+  ctx.beginPath(); ctx.arc(x, y, Math.max(0, r), from, to); ctx.strokeStyle = color; ctx.lineWidth = width; ctx.setLineDash(dash); ctx.stroke(); ctx.setLineDash([]);
+}
+function disc(x, y, r, color) { ctx.beginPath(); ctx.arc(x, y, Math.max(0, r), 0, TAU); ctx.fillStyle = color; ctx.fill(); }
+
+function glyph(n, x, y, t) {
+  const r = n.r_, l = n.l, own = ctx.globalAlpha;
+  if (n.level < 2) return disc(x, y, r, mix(INK, LIVE, l));
+  if (n.level === 3) {
+    const k = n.parent.k, grey = "#8c8c8c";
+    disc(x, y, r + 1.5, "#fff");
+    if (n.st === "failed") return disc(x, y, r, BAD);
+    if (n.st === "completed") return disc(x, y, r, l > .01 ? mix(k > .5 ? GOOD : grey, LIVE, l) : mix(grey, GOOD, k));
+    if (n.st === "in_progress" && k > .01) {
+      ring(x, y, r, n.job ? HAIR : mix(grey, LIVE, Math.max(k, l)), 1.2 + .8 * k);
+      if (n.job) ring(x, y, r, LIVE, 2.5, TOP, TOP + TAU * n.share * k);
+      else if (!still.matches) { const b = t / 2200 % 1; ctx.globalAlpha = own * k * (1 - b) * .55; ring(x, y, r + b * 11, LIVE, 1.2); ctx.globalAlpha = own; }
+      return;
+    }
+    return ring(x, y, r, mix(k > .5 ? "#9a9a9a" : grey, LIVE, l), 1.2 + .3 * k);
+  }
+  disc(x, y, r + 5, "#fff");
+  const ink = mix(INK, LIVE, l);
+  if (n.st === "needs") disc(x, y, r, ink);
+  else if (n.st === "close") disc(x, y, r, mix(GOOD, LIVE, l));
+  else if (n.st === "finished") disc(x, y, r * .8, mix("#c4c4c4", LIVE, l));
+  else if (n.st === "noplan") { const turn = still.matches ? 0 : t / 9000 % TAU; ring(x, y, r, ink, 1.5, turn, turn + TAU, [r * .42, r * .365]); }
+  else ring(x, y, r - .8, ink, 1.8);
+  if (n.st === "working") {
+    const spin = still.matches ? TOP : t / 620 % TAU, beat = still.matches ? 1 : 1 + Math.sin(t / 420) * .16;
+    disc(x, y, r * .32 * beat, LIVE);
+    ctx.lineCap = "round";
+    for (let i = 0; i < 12; i++) { ctx.globalAlpha = own * ((i + 1) / 12) ** 1.8; ring(x, y, r + 4, LIVE, 2, spin + i * .16, spin + i * .16 + .17); }
+    ctx.lineCap = "butt"; ctx.globalAlpha = own;
+  } else if (n.share > 0 && n.share < 1 && n.k < .98) { ctx.globalAlpha = own * (1 - n.k); ring(x, y, r + 3.5, LIVE, 2, TOP, TOP + TAU * n.share); ctx.globalAlpha = own; }
+}
+
+function wrap(text, width) {
+  const lines = [""];
+  for (const w of text.split(" ")) {
+    const tryit = (lines.at(-1) + " " + w).trim();
+    if (ctx.measureText(tryit).width > width && lines.at(-1)) lines.push(w); else lines[lines.length - 1] = tryit;
+  }
+  if (lines.length > 2) { lines.length = 2; lines[1] += "…"; }
+  return lines;
+}
+
+function paintDial(n, t) {
+  const c = n.s_, R = dial() * cam.z / SESSION_ZOOM * (still.matches ? 1 : .86 + .14 * n.k), turn = still.matches ? 0 : t / 26000 % TAU;
+  if (!n.kids.some(k => !k.job)) return;
+  ctx.globalAlpha = (n === at() ? n.k : n.k ** 3) * n.a;
+  ring(c.x, c.y, R, "#e2e2e2", 1);
+  ctx.beginPath();
+  for (let i = 0; i < 90; i++) {
+    const a = turn + TAU * i / 90, from = R - 11, to = from - (i % 15 ? 3 : 8);
+    ctx.moveTo(c.x + Math.cos(a) * from, c.y + Math.sin(a) * from); ctx.lineTo(c.x + Math.cos(a) * to, c.y + Math.sin(a) * to);
+  }
+  ctx.strokeStyle = "#dedede"; ctx.lineWidth = 1; ctx.stroke();
+  if (n.arc > .004) { ctx.lineCap = "round"; ring(c.x, c.y, R, n.share === 1 ? GOOD : LIVE, 2.5, TOP, TOP + TAU * Math.min(1, n.arc)); ctx.lineCap = "butt"; }
+}
+
+function paint(t, f) {
+  const dpr = devicePixelRatio || 1, deep = f.level === 2, hot = nodes.get(hover), searching = !!(only || find);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
+  const shown = list.filter(n => n.a > .01 && n.s_);
+  for (const n of shown) if (n.k > .01) paintDial(n, t);
+
+  for (const n of shown) {
+    const p = n.parent;
+    if (!p || p.a <= .01) continue;
+    const alpha = Math.min(n.a, p.a) * Math.min(n.f_, p.f_) * (n.level === 3 && !n.job ? 1 - p.k : 1), a = p.s_, b = n.s_;
+    if (alpha < .01) continue;
+    ctx.globalAlpha = alpha;
+    ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.strokeStyle = n.level === 3 ? "#d8d8d8" : "#bdbdbd"; ctx.lineWidth = 1; ctx.stroke();
+    if (n.e > .01) {
+      const [from, to] = n.out ? [b, a] : [a, b];
+      ctx.beginPath(); ctx.moveTo(from.x, from.y); ctx.lineTo(from.x + (to.x - from.x) * n.e, from.y + (to.y - from.y) * n.e); ctx.strokeStyle = LIVE; ctx.lineWidth = 1.5; ctx.stroke();
+    }
+    if (n.st === "working" && n.level === 2 && !still.matches) {
+      const q = (t / 3400 + n.h1) % 1 / .5;
+      if (q < 1) { const e = q * q * (3 - 2 * q); ctx.globalAlpha = alpha * Math.sin(Math.PI * q); disc(b.x + (a.x - b.x) * e, b.y + (a.y - b.y) * e, 2.2, LIVE); }
+    }
+  }
+  for (const r of ripples) {
+    if (!r.node.s_) continue;
+    const q = Math.min(1, Math.max(0, (t - r.at) / 420)), e = still.matches ? .2 : 1 - (1 - q) ** 3;
+    ctx.globalAlpha = (1 - q) * .55; ring(r.node.s_.x, r.node.s_.y, r.node.r_ + 5 + e * 24, r.color, 1.5);
+  }
+  for (const n of shown.slice().sort((a, b) => b.level - a.level)) {
+    ctx.globalAlpha = n.a * n.f_;
+    glyph(n, n.s_.x, n.s_.y, t);
+    if (n.halo > .01) { ctx.globalAlpha = n.a * n.halo; ring(n.s_.x, n.s_.y, n.r_ + 3 + 5 * n.halo, LIVE, 1); }
+  }
+
+  const taken = shown.filter(n => presence(n, f) > .1 && (n.level < 3 || deep)).map(({ id, g_: g }) => ({ id, x0: g.x - g.r, x1: g.x + g.r, y0: g.y - g.r, y1: g.y + g.r }));
+  const rank = n => n === hot ? -9 : n === f ? -8 : searching && matches(n) ? -7 : n.level === 1 ? -6 : n.level === 2 ? ORDER.indexOf(n.st) : 9;
+  const fadeIn = still.matches ? 1 : .16, tight = side === 0;
+  ctx.textBaseline = "top"; ctx.lineJoin = "round";
+  for (const n of shown.slice().sort((a, b) => rank(a) - rank(b))) {
+    const mute = n.a < .12 || (n.level === 3 && !deep && n !== hot) || (n.level === 0 && f.level === 0 && n !== hot);
+    if (mute && n.t_ < .02) { n.t_ = 0; continue; }
+    const size = n.level === 1 ? tight ? 14 : 17 : n.level === 2 ? 13 + 3 * n.k : n.level === 0 ? 15 : 14;
+    ctx.font = `${n.level === 1 || n === f || n.st === "in_progress" ? 600 : 500} ${size}px ${FONT}`;
+    const lines = wrap(n.level === 0 ? "All sessions" : n.name, n.level === 3 ? 170 : 150 + 20 * n.k), lh = size * 1.22;
+    const width = Math.max(...lines.map(l => ctx.measureText(l).width)), high = lines.length * lh, room = n.level === 2 ? 9 : 7;
+    const around = deep && n.level === 3 && !n.job, cos = around ? Math.cos(n.angle) : 0, sin = around ? Math.sin(n.angle) : 1;
+    const place = ([dx, dy], c, r) => {
+      const gap = r + room, x = c.x + dx * (gap + 3), y = dx ? c.y - high / 2 : dy < 0 ? c.y - gap - high : c.y + gap, x0 = dx > 0 ? x : dx < 0 ? x - width : x - width / 2;
+      return { id: n.id, x, y, dx, dy, x0, x1: x0 + width, y0: y, y1: y + high };
+    };
+    const spot = way => place(way, n.g_, n.g_.r);
+    const free = b => b.x0 > 4 && b.x1 < usable().w - 4 && !taken.some(o => o.id !== n.id && o.x0 < b.x1 + 5 && o.x1 > b.x0 - 5 && o.y0 < b.y1 + 1 && o.y1 > b.y0 - 1);
+    const sides = around ? [[Math.abs(cos) < .25 ? 0 : Math.sign(cos), sin < 0 ? -1 : 1]] : [...(n.spot && moved && !n.wasAround ? [n.spot] : []), [0, 1], [0, -1], [1, 0], [-1, 0]];
+    const leaving = n.spot && presence(n, f) <= .1;
+    let box = mute ? null : leaving ? spot(n.spot) : sides.map(spot).find(free) || (n === hot || n === f || around || (n.level === 1 && !tight) ? spot(sides[0]) : null);
+    if (box && !leaving && n.spot && !still.matches && (n.spot[0] !== box.dx || n.spot[1] !== box.dy)) n.t_ = 0;
+    if (box && !leaving) { taken.push(box); n.spot = [box.dx, box.dy]; n.wasAround = around; }
+    const to = box ? 1 : 0; if (Math.abs(to - n.t_) > .01) busy = true;
+    n.t_ += (to - n.t_) * fadeIn;
+    if (n.t_ < .02 || !n.spot) continue;
+    box = place(n.spot, n.s_, n.r_);
+    const { x, y } = box;
+    ctx.globalAlpha = (n.level === 3 && !deep ? 1 : Math.min(1, n.a * (n === f.parent ? 2.2 : 1))) * n.f_ * n.t_ * (n.level === 3 && n !== hot ? n.parent.k ** 2 * n.near : 1);
+    ctx.textAlign = box.dx ? box.dx > 0 ? "left" : "right" : "center";
+    ctx.strokeStyle = "#fff"; ctx.lineWidth = 5; ctx.fillStyle = mix(n.st === "finished" || (around && n.st === "completed") ? "#6a6a6a" : INK, LIVE, n.l);
+    lines.forEach((l, i) => { ctx.strokeText(l, x, y + i * lh); ctx.fillText(l, x, y + i * lh); });
+  }
+  ctx.globalAlpha = 1;
+}
+
+function hit(x, y) {
+  let best = null, near = 1e9;
+  for (const n of list) {
+    if (n.a < .1 || !n.s_) continue;
+    const d = Math.hypot(n.s_.x - x, n.s_.y - y) - n.r_;
+    if (d < 9 && d < near) { near = d; best = n; }
+  }
+  return best;
+}
+
+function go(id) {
+  if (!nodes.has(id)) id = "root";
+  if (nodes.get(id).level === 3) id = nodes.get(id).parent.id;
+  if (location.hash.slice(1) !== encodeURIComponent(id)) { location.hash = encodeURIComponent(id); return; }
+  const was = at(); focus = id; moved = false; hover = null; only = null; find = $("find").value = "";
+  const f = at(), now = performance.now();
+  if (f !== was) {
+    ripples.push({ node: f, at: now, color: LIVE });
+    if (f.level === 2) {
+      f.kids.filter(k => !k.job).forEach((k, i) => { k.wait = now + 60 + Math.min(i * 55, 330); });
+      f.kids.filter(k => k.job).forEach((k, i) => { k.wait = now + 260 + i * 70; });
+    } else for (const n of list) if (n.a < .05 && presence(n, f)) n.wait = Math.max(now, n.parent?.wait || 0) + 40 + (n.h1 || 0) * 6;
+  }
+  info(); touch();
+}
+const up = () => { if (find || only) { only = null; find = $("find").value = ""; info(); wake(); } else if (at().parent) go(at().parent.id); };
+
+function say(n) {
+  const s = n.s, shut = s.open ? "" : " Its terminal is closed, so resume it to continue.";
+  return {
+    needs: "It stopped and there is work left." + shut,
+    close: (s.kind === "ask" ? "Your question was answered." : "Every phase is done.") + " You can close this terminal.",
+    noplan: "Nobody has said what this session is for. Give it a goal, or close it.",
+    waiting: `Waiting for ${s.waiting_on || "something outside"}.` + (s.open ? " You can close this terminal and resume it later." : ""),
+    working: "Nothing for you to do.",
+    finished: "Done and closed. It leaves the board after a day.",
+  }[n.st];
+}
+
+function resume(s) {
+  const dir = s.profile && s.profile !== "work" ? `CLAUDE_CONFIG_DIR=~/.claude-${s.profile} ` : "";
+  return `${s.cwd ? `cd '${s.cwd.replace(/'/g, "'\\''")}' && ` : ""}${dir}claude --resume ${s.id}`;
+}
+
+const row = (n, bare) => `<li><button class="item" id="i-${esc(n.id)}" data-go="${esc(n.id)}"><span class="g ${n.level === 1 ? "project" : n.st}"></span><span>${esc(n.name)}</span><span class="n">${n.level === 1 ? n.kids.length : `${bare === true ? "" : STATES[n.st]} ${ago(snap.now - n.since)}`}</span></button></li>`;
+const rows = (ns, bare) => `<ul>${ns.map(n => row(n, bare)).join("")}</ul>`;
+
+function info() {
+  const f = at(), all = list.filter(n => n.level === 2), held = document.activeElement?.id;
+  const trail = []; for (let n = f; n; n = n.parent) trail.unshift(n);
+  $("path").innerHTML = trail.map((n, i) => `${i ? "<i>/</i>" : ""}<button data-go="${esc(n.id)}" ${n === f ? 'aria-current="page"' : ""}>${esc(n.name)}</button>`).join("");
+  $("hint").textContent = f.level ? "Click empty space or press Esc to go back" : all.length ? "Click a dot to go in" : "";
+  let html;
+  if (find || only) {
+    const found = all.filter(matches);
+    html = `<h2>${only ? STATES[only] : `${found.length} found`}</h2>${found.length ? rows(found, !!only) : `<p class="soft">No session matches. Press Esc to clear the search.</p>`}`;
+    if (only) html += `<div class="acts"><button class="act" data-only="">Show all</button></div>`;
+  } else if (!all.length) {
+    html = `<h2>No sessions yet</h2><p class="soft">Start a new Claude Code session with the Move On plugin on, and it shows up here with its goal and phases.</p>`;
+  } else if (f.level === 0) {
+    html = `<h2>${all.length} sessions</h2><ul>${ORDER.map(k => [k, all.filter(n => n.st === k).length]).filter(x => x[1]).map(([k, c]) => `<li><button class="item" id="o-${k}" data-only="${k}"><span class="g ${k}"></span>${STATES[k]}<span class="n">${c}</span></button></li>`).join("")}</ul><h3>Projects</h3>${rows(f.kids)}`;
+  } else if (f.level === 1) {
+    html = `<h2>${esc(f.name)}</h2><p class="soft">${f.kids.length} session${f.kids.length > 1 ? "s" : ""}</p><div style="height:14px"></div>${rows(f.kids)}`;
+  } else {
+    const s = f.s, phases = f.kids.filter(k => !k.job), jobs = f.kids.filter(k => k.job);
+    const facts = [s.kind, s.created_at && `started ${IST.format(new Date(s.created_at * 1000))} IST`, `terminal ${s.open ? "open" : "closed"}`].filter(Boolean).join(", ");
+    html = `<h2>${esc(f.name)}</h2><p class="soft">${esc(s.reference || f.group)}</p>
+      <div class="say"><span class="g ${f.st}"></span><div><b>${STATES[f.st]} <span class="soft" style="font-weight:500">${ago(snap.now - f.since)}</span></b>${esc(say(f))}</div></div>
+      ${s.done_when ? `<h3>Done when</h3><p>${esc(s.done_when)}</p>` : ""}
+      ${phases.length ? `<h3>Phases</h3><ul>${phases.map(p => `<li class="item ${p.st === "completed" ? "past" : p.st === "in_progress" ? "now" : ""}" data-node="${esc(p.id)}"><span class="g ${esc(p.st)}"></span>${esc(p.name)}</li>`).join("")}</ul>` : ""}
+      ${jobs.length ? `<h3>Jobs</h3>${jobs.map(j => `<div class="job ${esc(j.job.shown_status)}" data-node="${esc(j.id)}"><div><span>${esc(j.name)}</span><span>${j.job.shown_status === "running" ? j.job.pct != null ? Math.round(j.job.pct) + "%" : "running" : j.job.shown_status === "orphaned" ? "process gone" : esc(j.job.shown_status)}</span></div><div class="bar ${esc(j.job.shown_status)}"><div style="width:${j.share * 100}%"></div></div>${j.job.note ? `<span class="soft">${esc(j.job.note)}</span>` : ""}</div>`).join("")}` : ""}
+      <div class="acts"><button class="act" id="copy">Copy resume command</button><button class="act quiet" id="drop">Remove from board</button></div>
+      <p class="facts">${esc(facts[0].toUpperCase() + facts.slice(1))}</p>`;
+  }
+  $("info").innerHTML = html;
+  const view = [focus, only, !!find].join("|");
+  if (view !== shownView) {
+    shownView = view;
+    [...$("info").querySelectorAll("h2, h3, p, .say, li, .job, .acts")].forEach((el, i) => { el.style.setProperty("--d", Math.min(i * 6, 60) + "ms"); el.classList.add("in"); });
+  }
+  if (held && held !== "find") $(held)?.focus();
 }
 
 async function tick() {
   try {
-    const r = await fetch("/api/state", { cache: "no-store" });
-    render(await r.json());
-    document.getElementById("offline").classList.remove("show");
-  } catch (e) {
-    document.getElementById("offline").classList.add("show");
-  }
-  document.getElementById("clock").textContent = IST.format(new Date()) + " IST";
+    const raw = await (await fetch("/api/state/" + encodeURIComponent(profile), { cache: "no-store" })).json();
+    $("offline").hidden = true;
+    const who = raw.profiles.length > 1 ? raw.profiles.map(p => `<a href="/${encodeURIComponent(p)}" ${p === profile ? 'aria-current="page"' : ""}>${esc(p)}</a>`).join("") : "";
+    if ($("who").dataset.of !== who) { $("who").dataset.of = who; $("who").innerHTML = who; }
+    const sign = JSON.stringify(raw.sessions) + Math.floor(raw.now / 60);
+    if (sign === last) return;
+    last = sign;
+    build(raw);
+    const first = !snap; snap = raw;
+    if (first) {
+      focus = decodeURIComponent(location.hash.slice(1)) || "root";
+      if (!nodes.has(focus)) focus = "root";
+      const f = targets(); Object.assign(cam, aim(f)); Object.assign(goal, cam);
+      const now = performance.now();
+      list.forEach(n => { const [h] = seed(n.id); n.px = f.level ? n.tx : n.parent ? n.parent.x * .5 : 0; n.py = f.level ? n.ty : n.parent ? n.parent.y * .5 : 0; n.wait = (n.parent?.wait || now) + [0, 60, 110, 130][n.level] + h * 9; });
+    } else if (!nodes.has(focus)) return go("root");
+    info(); wake();
+  } catch (e) { console.warn(e); $("offline").hidden = false; }
 }
 
-document.addEventListener("click", async e => {
-  const t = e.target.closest("[data-del-task]"), s = e.target.closest("[data-del-session]");
-  if (t) { const v = t.dataset.delTask, i = v.indexOf("|"), sid = v.slice(0, i), key = v.slice(i + 1); await fetch(`/api/tasks/${encodeURIComponent(sid)}/${encodeURIComponent(key)}`, { method: "DELETE" }); }
-  if (s) await fetch(`/api/sessions/${encodeURIComponent(s.dataset.delSession)}`, { method: "DELETE" });
-  if (e.target.id === "clear") await fetch("/api/finished", { method: "DELETE" });
-  if (t || s || e.target.id === "clear") tick();
-});
+function resize() {
+  W = innerWidth; const slim = W <= 860; side = slim ? 0 : 350; H = slim ? Math.round(innerHeight * .62) : innerHeight;
+  const dpr = devicePixelRatio || 1; canvas.width = W * dpr; canvas.height = H * dpr; wake();
+}
 
-tick();
-setInterval(tick, 1500);
+let drag = null;
+const nudge = () => { $("fit").hidden = !moved; };
+canvas.addEventListener("pointerdown", e => {
+  const n = hit(e.offsetX, e.offsetY);
+  drag = { node: n?.level ? n : null, on: n, x: e.offsetX, y: e.offsetY, far: 0, mx: 0, my: 0, at: e.timeStamp };
+  canvas.setPointerCapture(e.pointerId); touch();
+});
+canvas.addEventListener("pointermove", e => {
+  pointer = { x: e.offsetX, y: e.offsetY };
+  if (drag) {
+    const dx = e.offsetX - drag.x, dy = e.offsetY - drag.y, ms = Math.max(1, e.timeStamp - drag.at);
+    drag.far += Math.hypot(dx, dy); drag.x = e.offsetX; drag.y = e.offsetY; drag.at = e.timeStamp;
+    drag.mx += (dx / ms - drag.mx) * .4; drag.my += (dy / ms - drag.my) * .4;
+    if (drag.far < 5) return;
+    canvas.style.cursor = "grabbing";
+    if (drag.node && at().level < 2) { drag.node.x += dx / cam.z; drag.node.y += dy / cam.z; heat = Math.max(heat, .3); if (!moved) Object.assign(goal, cam); moved = true; }
+    else if (!drag.node) { if (!moved) Object.assign(goal, cam); for (const c of [cam, goal]) { c.x -= dx / cam.z; c.y -= dy / cam.z; } moved = true; }
+    nudge(); return touch();
+  }
+  const id = hit(e.offsetX, e.offsetY)?.id ?? null;
+  if (id !== hover) { hover = id; canvas.style.cursor = id ? "pointer" : ""; }
+  touch();
+});
+canvas.addEventListener("pointerup", e => {
+  const d = drag; drag = null; canvas.style.cursor = "";
+  if (!d) return;
+  if (d.far < 5) return d.on ? go(d.on.id) : up();
+  if (!still.matches && e.timeStamp - d.at < 60) {
+    if (d.node && at().level < 2) { d.node.vx = d.mx * 16 / cam.z; d.node.vy = d.my * 16 / cam.z; heat = Math.max(heat, .4); }
+    else if (!d.node) { goal.x -= d.mx * 170 / cam.z; goal.y -= d.my * 170 / cam.z; }
+  }
+  touch();
+});
+canvas.addEventListener("pointercancel", () => { drag = null; wake(); });
+canvas.addEventListener("pointerleave", () => { pointer = null; if (!drag) { hover = null; wake(); } });
+canvas.addEventListener("wheel", e => {
+  e.preventDefault();
+  if (!moved) Object.assign(goal, cam);
+  const k = Math.exp(-e.deltaY * (e.ctrlKey ? .01 : .0018)), z = Math.min(8, Math.max(.15, goal.z * k)), mx = e.offsetX - usable().w / 2, my = e.offsetY - H / 2;
+  goal.x += mx / goal.z - mx / z; goal.y += my / goal.z - my / z; goal.z = z; moved = true; nudge(); touch();
+}, { passive: false });
+
+const point = e => { const id = e.target.closest?.("[data-go], [data-node]"), next = id && !id.closest("#path") ? id.dataset.go || id.dataset.node : null; if (next !== hover) { hover = next; wake(); } };
+$("info").addEventListener("pointerover", point); $("info").addEventListener("focusin", point);
+$("info").addEventListener("pointerleave", () => { hover = null; wake(); }); $("info").addEventListener("focusout", () => { hover = null; wake(); });
+
+document.addEventListener("click", async e => {
+  const to = e.target.closest("[data-go]"), pick = e.target.closest("[data-only]");
+  if (to) go(to.dataset.go);
+  else if (pick) { only = pick.dataset.only || null; if (only && at().level) { focus = "root"; history.replaceState(null, "", "#"); } info(); wake(); }
+  else if (e.target.id === "fit") { moved = false; wake(); }
+  else if (e.target.id === "copy") {
+    await navigator.clipboard.writeText(resume(at().s)); e.target.textContent = "Copied";
+    setTimeout(() => { if ($("copy")) $("copy").textContent = "Copy resume command"; }, 1500);
+  } else if (e.target.id === "drop") {
+    const n = at(); await fetch(`/api/sessions/${encodeURIComponent(n.s.id)}`, { method: "DELETE" }); go(n.parent.id); tick();
+  }
+  $("fit").hidden = !moved;
+});
+document.addEventListener("keydown", e => {
+  touch();
+  if (e.key === "Escape") { up(); $("fit").hidden = !moved; }
+  else if (e.key === "/" && e.target.id !== "find") { e.preventDefault(); $("find").focus(); }
+  else if (e.key === "Enter" && e.target.id === "find") { const n = list.find(matches); if (n) { e.target.blur(); go(n.id); } }
+});
+$("find").addEventListener("input", e => { const v = e.target.value.trim().toLowerCase(); if (v && at().level) { focus = "root"; moved = false; history.replaceState(null, "", "#"); } find = v; info(); wake(); });
+addEventListener("hashchange", () => go(decodeURIComponent(location.hash.slice(1)) || "root"));
+addEventListener("resize", resize);
+
+resize(); tick(); setInterval(tick, 3000);
 </script>
 </body>
 </html>

@@ -42,6 +42,14 @@ impl Reply {
     }
 }
 
+fn page() -> Reply {
+    Reply {
+        code: 200,
+        content_type: "text/html; charset=utf-8",
+        body: INDEX_HTML.as_bytes().to_vec(),
+    }
+}
+
 fn header(name: &str, value: &str) -> Header {
     Header::from_bytes(name.as_bytes(), value.as_bytes()).expect("static header")
 }
@@ -103,7 +111,10 @@ fn http_session(id: &str, body: &mut PostBody) -> Session {
             .and_then(util::basename)
             .unwrap_or_else(|| id.to_string()),
         cwd,
-        profile: body.profile.take().unwrap_or_else(|| "http".into()),
+        profile: body
+            .profile
+            .take()
+            .unwrap_or_else(|| crate::DEFAULT_PROFILE.into()),
     }
 }
 
@@ -129,12 +140,15 @@ fn route(store: &mut Store, req: &mut Request) -> Reply {
     let parts: Vec<&str> = segments.iter().map(String::as_str).collect();
     let method = req.method().clone();
     match (&method, parts.as_slice()) {
-        (Method::Get | Method::Head, [] | ["index.html"]) => Reply {
-            code: 200,
-            content_type: "text/html; charset=utf-8",
-            body: INDEX_HTML.as_bytes().to_vec(),
-        },
-        (Method::Get, ["api", "state"]) => match store.snapshot() {
+        (Method::Get | Method::Head, [] | ["index.html"]) => page(),
+        (Method::Get | Method::Head, [profile])
+            if store
+                .profiles()
+                .is_ok_and(|known| known.iter().any(|p| p == profile)) =>
+        {
+            page()
+        }
+        (Method::Get, ["api", "state", profile]) => match store.snapshot(Some(profile)) {
             Ok(snap) => Reply {
                 code: 200,
                 content_type: "application/json",
@@ -181,7 +195,9 @@ fn route(store: &mut Store, req: &mut Request) -> Reply {
         (Method::Delete, ["api", "sessions", sid]) => {
             db_reply(store.delete_session(sid), Reply::ok)
         }
-        (Method::Delete, ["api", "finished"]) => db_reply(store.delete_finished(None), Reply::ok),
+        (Method::Delete, ["api", "finished", profile]) => {
+            db_reply(store.delete_finished_in_profile(profile), Reply::ok)
+        }
         (_, ["api", ..]) | (_, [] | ["index.html"]) => Reply::error(405, "method not allowed"),
         _ => Reply::error(404, "not found"),
     }
@@ -195,7 +211,7 @@ pub fn serve(host: &str, port: u16) -> Result<(), Box<dyn Error>> {
         .parse::<IpAddr>()
         .map(|ip| ip.is_loopback())
         .unwrap_or(host == "localhost");
-    eprintln!("progress board on http://{host}:{port}");
+    eprintln!("move on board on http://{host}:{port}");
     for mut req in server.incoming_requests() {
         let reply = if check_host && !host_allowed(&req) {
             Reply::error(403, "forbidden host")
