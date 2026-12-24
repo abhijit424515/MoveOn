@@ -21,7 +21,7 @@ The plugin brings the skill; for agents without it, `moveon install --skill-only
 `plugin/` is a Claude Code plugin whose hooks call `moveon hook`:
 
 ```
-/plugin marketplace add ~/code/progress
+/plugin marketplace add abhijit424515/MoveOn
 /plugin install move-on@move-on
 ```
 
