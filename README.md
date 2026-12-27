@@ -3,6 +3,7 @@
 For people who find it hard to move on from a session. Every Claude Code session gets a goal, a name that says it, phases, and a condition that closes it, so an old terminal tab still tells you what it was for and whether you can close it. The same board shows long-running jobs: downloads, builds, test runs, PR watches.
 
 - Board: http://127.0.0.1:7777/work and http://127.0.0.1:7777/personal, one page per Claude account (runs at login via launchd)
+- Dark by default; the button at the top right switches to light and back, and the browser remembers the choice
 - Store: SQLite (WAL) at `~/.local/share/moveon/moveon.db`, or `$MOVEON_DB`; finished tasks are dropped after 24 h (`$MOVEON_KEEP_HOURS`)
 - One Rust binary (about 2.8 MB) with synchronous std code; the page is embedded in it
 

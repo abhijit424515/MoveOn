@@ -5,13 +5,23 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Move On</title>
 <link rel="icon" href="data:,">
+<script>document.documentElement.dataset.theme = localStorage.getItem("theme") === "light" ? "light" : "dark";</script>
 <style>
-  :root { --ink: #000; --soft: #6a6a6a; --hair: #dcdcdc; --live: #0a5cff; --good: #00915a; --bad: #e0201b; --side: 350px; color-scheme: light; }
+  :root {
+    --bg: #111111; --ink: #f2f2f2; --soft: #a0a0a0; --hair: #363636; --live: #6b9dff; --good: #35c48a; --bad: #ff625b; --on: #111111;
+    --dot: #858585; --idle: #8f8f8f; --gone: #555555; --pending: #6f6f6f; --track: #3d3d3d; --dial: #2f2f2f; --link: #4d4d4d; --twig: #383838;
+    --side: 350px; color-scheme: dark;
+  }
+  :root[data-theme="light"] {
+    --bg: #ffffff; --ink: #000000; --soft: #6a6a6a; --hair: #dcdcdc; --live: #0a5cff; --good: #00915a; --bad: #e0201b; --on: #ffffff;
+    --dot: #8c8c8c; --idle: #9a9a9a; --gone: #c4c4c4; --pending: #a5a5a5; --track: #d4d4d4; --dial: #e0e0e0; --link: #bdbdbd; --twig: #d8d8d8;
+    color-scheme: light;
+  }
   * { box-sizing: border-box; }
-  body { margin: 0; height: 100vh; overflow: hidden; background: #fff; color: var(--ink); font: 14.5px/1.45 "Avenir Next", Avenir, "Segoe UI", sans-serif; font-variant-numeric: tabular-nums; }
+  body { margin: 0; height: 100vh; overflow: hidden; background: var(--bg); color: var(--ink); font: 14.5px/1.45 "Avenir Next", Avenir, "Segoe UI", sans-serif; font-variant-numeric: tabular-nums; }
   button, input { font: inherit; color: inherit; background: none; border: 0; padding: 0; }
   button { cursor: pointer; text-align: left; transition: color .16s, background-color .16s, border-color .16s; }
-  ::selection { background: var(--live); color: #fff; }
+  ::selection { background: var(--live); color: var(--on); }
   input { caret-color: var(--live); }
   :focus-visible { outline: 2px solid var(--live); outline-offset: 3px; border-radius: 2px; }
   canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; touch-action: none; }
@@ -27,11 +37,16 @@
   #who a[aria-current] { color: var(--ink); font-weight: 600; }
   #foot { position: fixed; left: 28px; bottom: 20px; display: flex; gap: 18px; font-size: 13px; color: var(--soft); }
   #foot button { color: var(--ink); font-weight: 600; } #foot button:hover { color: var(--live); }
-  #offline { position: fixed; top: 0; left: 0; right: 0; padding: 7px 28px; background: var(--bad); color: #fff; font-weight: 600; z-index: 2; }
+  #offline { position: fixed; top: 0; left: 0; right: 0; padding: 7px 28px; background: var(--bad); color: var(--on); font-weight: 600; z-index: 2; }
   [hidden] { display: none !important; }
 
-  aside { scrollbar-width: thin; scrollbar-color: var(--hair) transparent; position: fixed; top: 0; right: 0; bottom: 0; width: var(--side); padding: 20px 28px 28px 20px; overflow-y: auto; background: linear-gradient(90deg, #fff0, #fff 20px); }
-  #find { transition: border-color .16s; width: 100%; padding: 4px 0 7px; border-bottom: 1px solid var(--hair); border-radius: 0; }
+  aside { scrollbar-width: thin; scrollbar-color: var(--hair) transparent; position: fixed; top: 0; right: 0; bottom: 0; width: var(--side); padding: 0 28px 28px 20px; overflow-y: auto; background: linear-gradient(90deg, transparent, var(--bg) 20px); }
+  #top { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 14px; margin-left: -4px; padding: 20px 0 0 4px; background: var(--bg); }
+  #theme { flex: none; display: grid; place-items: center; width: 32px; height: 32px; margin-right: -7px; border-radius: 50%; color: var(--soft); background: var(--bg); }
+  #theme:hover { color: var(--live); }
+  #theme svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+  :root[data-theme="light"] #theme .sun, :root[data-theme="dark"] #theme .moon { display: none; }
+  #find { transition: border-color .16s; flex: 1; min-width: 0; padding: 4px 0 7px; border-bottom: 1px solid var(--hair); border-radius: 0; }
   #find:focus { outline: 0; border-color: var(--live); }
   #find::placeholder { color: var(--soft); }
   h2 { margin: 30px 0 3px; font-size: 33px; line-height: 1.12; font-weight: 200; letter-spacing: -.7px; text-wrap: balance; overflow-wrap: anywhere; }
@@ -54,8 +69,8 @@
   .g.noplan { border-style: dashed; border-width: 1.5px; }
   .g.working { border-color: var(--live) var(--live) var(--live) var(--hair); }
   .g.close, .g.completed { background: var(--good); border-color: var(--good); }
-  .g.finished { background: #c4c4c4; border-color: #c4c4c4; }
-  .g.pending { border-color: #a5a5a5; }
+  .g.finished { background: var(--gone); border-color: var(--gone); }
+  .g.pending { border-color: var(--pending); }
   .g.in_progress { border-color: var(--live); }
   .g.failed { background: var(--bad); border-color: var(--bad); }
   .now { font-weight: 600; } .past { color: var(--soft); }
@@ -65,7 +80,7 @@
   .job.failed span:last-child, .job.orphaned span:last-child { color: var(--bad); }
   .acts { display: flex; flex-wrap: wrap; gap: 10px 20px; margin-top: 28px; }
   .act { padding: 7px 15px; border: 1px solid var(--ink); border-radius: 99px; font-weight: 600; }
-  .act:hover { color: #fff; background: var(--live); border-color: var(--live); }
+  .act:hover { color: var(--on); background: var(--live); border-color: var(--live); }
   .act.quiet { padding-inline: 0; border-color: transparent; font-weight: 500; color: var(--soft); }
   .act.quiet:hover { background: none; border-color: transparent; color: var(--bad); }
   .facts { margin-top: 26px; font-size: 13px; color: var(--soft); }
@@ -77,8 +92,9 @@
   @media (max-width: 860px) {
     body { height: auto; overflow: auto; }
     canvas { position: sticky; top: 0; height: 62vh; display: block; }
-    aside { position: relative; width: auto; padding: 16px 22px 60px; background: #fff; }
-    #path { left: 20px; right: 20px; top: 16px; } #who { position: absolute; left: 20px; top: 46px; } #foot { display: none; }
+    aside { position: relative; width: auto; padding: 0 22px 60px; background: var(--bg); }
+    #top { position: static; padding-top: 16px; } #theme { position: fixed; top: 10px; right: 14px; margin: 0; }
+    #path { left: 20px; right: 60px; top: 16px; } #who { position: absolute; left: 20px; top: 46px; } #foot { display: none; }
   }
 </style>
 </head>
@@ -87,12 +103,15 @@
 <nav id="path" aria-label="Where you are"></nav>
 <nav id="who" aria-label="Claude account"></nav>
 <div id="foot"><span id="hint"></span><button id="fit" hidden>Recentre</button></div>
-<aside><input id="find" type="search" placeholder="Find a session" aria-label="Find a session"><div id="info"></div></aside>
+<aside><div id="top"><input id="find" type="search" placeholder="Find a session" aria-label="Find a session"><button id="theme" type="button">
+<svg class="sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.4M12 19.1v2.4M2.5 12h2.4M19.1 12h2.4M5.3 5.3 7 7M17 17l1.7 1.7M5.3 18.7 7 17M17 7l1.7-1.7"/></svg>
+<svg class="moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.3A8.3 8.3 0 0 1 9.7 4a8.3 8.3 0 1 0 10.3 10.3Z"/></svg>
+</button></div><div id="info"></div></aside>
 <div id="offline" role="status" hidden>The board server is not answering. Trying again every 3 seconds.</div>
 <script>
 const STATES = { needs: "Needs you", close: "Ready to close", noplan: "No plan", waiting: "Waiting", working: "Working", finished: "Finished" };
 const ORDER = Object.keys(STATES);
-const INK = "#000", HAIR = "#d4d4d4", LIVE = "#0a5cff", GOOD = "#00915a", BAD = "#e0201b", FONT = '"Avenir Next", Avenir, "Segoe UI", sans-serif';
+const FONT = '"Avenir Next", Avenir, "Segoe UI", sans-serif';
 const TAU = Math.PI * 2, TOP = -Math.PI / 2;
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -349,7 +368,17 @@ function loop(t) {
 }
 const wake = () => { frame ||= requestAnimationFrame(loop); };
 
-const rgb = Object.fromEntries([INK, LIVE, GOOD, BAD, "#8c8c8c", "#9a9a9a", "#c4c4c4", "#6a6a6a"].map(c => [c, c.length === 4 ? [...c.slice(1)].map(x => parseInt(x + x, 16)) : [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16))]));
+let BG, INK, SOFT, LIVE, GOOD, BAD, DOT, IDLE, GONE, TRACK, DIAL, LINK, TWIG, rgb;
+function applyTheme(theme) {
+  document.documentElement.dataset.theme = theme;
+  const css = getComputedStyle(document.documentElement);
+  const all = ["bg", "ink", "soft", "live", "good", "bad", "dot", "idle", "gone", "track", "dial", "link", "twig"].map(k => css.getPropertyValue("--" + k).trim());
+  [BG, INK, SOFT, LIVE, GOOD, BAD, DOT, IDLE, GONE, TRACK, DIAL, LINK, TWIG] = all;
+  rgb = Object.fromEntries(all.map(c => [c, [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16))]));
+  $("theme").title = `Switch to ${theme === "dark" ? "light" : "dark"} mode`;
+  $("theme").setAttribute("aria-label", $("theme").title);
+  wake();
+}
 function mix(a, b, k) {
   if (k < .01) return a; if (k > .99) return b;
   const x = rgb[a], y = rgb[b]; return `rgb(${x.map((v, i) => Math.round(v + (y[i] - v) * k)).join()})`;
@@ -363,23 +392,23 @@ function glyph(n, x, y, t) {
   const r = n.r_, l = n.l, own = ctx.globalAlpha;
   if (n.level < 2) return disc(x, y, r, mix(INK, LIVE, l));
   if (n.level === 3) {
-    const k = n.parent.k, grey = "#8c8c8c";
-    disc(x, y, r + 1.5, "#fff");
+    const k = n.parent.k;
+    disc(x, y, r + 1.5, BG);
     if (n.st === "failed") return disc(x, y, r, BAD);
-    if (n.st === "completed") return disc(x, y, r, l > .01 ? mix(k > .5 ? GOOD : grey, LIVE, l) : mix(grey, GOOD, k));
+    if (n.st === "completed") return disc(x, y, r, l > .01 ? mix(k > .5 ? GOOD : DOT, LIVE, l) : mix(DOT, GOOD, k));
     if (n.st === "in_progress" && k > .01) {
-      ring(x, y, r, n.job ? HAIR : mix(grey, LIVE, Math.max(k, l)), 1.2 + .8 * k);
+      ring(x, y, r, n.job ? TRACK : mix(DOT, LIVE, Math.max(k, l)), 1.2 + .8 * k);
       if (n.job) ring(x, y, r, LIVE, 2.5, TOP, TOP + TAU * n.share * k);
       else if (!still.matches) { const b = t / 2200 % 1; ctx.globalAlpha = own * k * (1 - b) * .55; ring(x, y, r + b * 11, LIVE, 1.2); ctx.globalAlpha = own; }
       return;
     }
-    return ring(x, y, r, mix(k > .5 ? "#9a9a9a" : grey, LIVE, l), 1.2 + .3 * k);
+    return ring(x, y, r, mix(k > .5 ? IDLE : DOT, LIVE, l), 1.2 + .3 * k);
   }
-  disc(x, y, r + 5, "#fff");
+  disc(x, y, r + 5, BG);
   const ink = mix(INK, LIVE, l);
   if (n.st === "needs") disc(x, y, r, ink);
   else if (n.st === "close") disc(x, y, r, mix(GOOD, LIVE, l));
-  else if (n.st === "finished") disc(x, y, r * .8, mix("#c4c4c4", LIVE, l));
+  else if (n.st === "finished") disc(x, y, r * .8, mix(GONE, LIVE, l));
   else if (n.st === "noplan") { const turn = still.matches ? 0 : t / 9000 % TAU; ring(x, y, r, ink, 1.5, turn, turn + TAU, [r * .42, r * .365]); }
   else ring(x, y, r - .8, ink, 1.8);
   if (n.st === "working") {
@@ -405,13 +434,13 @@ function paintDial(n, t) {
   const c = n.s_, R = dial() * cam.z / SESSION_ZOOM * (still.matches ? 1 : .86 + .14 * n.k), turn = still.matches ? 0 : t / 26000 % TAU;
   if (!n.kids.some(k => !k.job)) return;
   ctx.globalAlpha = (n === at() ? n.k : n.k ** 3) * n.a;
-  ring(c.x, c.y, R, "#e2e2e2", 1);
+  ring(c.x, c.y, R, DIAL, 1);
   ctx.beginPath();
   for (let i = 0; i < 90; i++) {
     const a = turn + TAU * i / 90, from = R - 11, to = from - (i % 15 ? 3 : 8);
     ctx.moveTo(c.x + Math.cos(a) * from, c.y + Math.sin(a) * from); ctx.lineTo(c.x + Math.cos(a) * to, c.y + Math.sin(a) * to);
   }
-  ctx.strokeStyle = "#dedede"; ctx.lineWidth = 1; ctx.stroke();
+  ctx.strokeStyle = DIAL; ctx.lineWidth = 1; ctx.stroke();
   if (n.arc > .004) { ctx.lineCap = "round"; ring(c.x, c.y, R, n.share === 1 ? GOOD : LIVE, 2.5, TOP, TOP + TAU * Math.min(1, n.arc)); ctx.lineCap = "butt"; }
 }
 
@@ -427,7 +456,7 @@ function paint(t, f) {
     const alpha = Math.min(n.a, p.a) * Math.min(n.f_, p.f_) * (n.level === 3 && !n.job ? 1 - p.k : 1), a = p.s_, b = n.s_;
     if (alpha < .01) continue;
     ctx.globalAlpha = alpha;
-    ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.strokeStyle = n.level === 3 ? "#d8d8d8" : "#bdbdbd"; ctx.lineWidth = 1; ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.strokeStyle = n.level === 3 ? TWIG : LINK; ctx.lineWidth = 1; ctx.stroke();
     if (n.e > .01) {
       const [from, to] = n.out ? [b, a] : [a, b];
       ctx.beginPath(); ctx.moveTo(from.x, from.y); ctx.lineTo(from.x + (to.x - from.x) * n.e, from.y + (to.y - from.y) * n.e); ctx.strokeStyle = LIVE; ctx.lineWidth = 1.5; ctx.stroke();
@@ -478,7 +507,7 @@ function paint(t, f) {
     const { x, y } = box;
     ctx.globalAlpha = (n.level === 3 && !deep ? 1 : Math.min(1, n.a * (n === f.parent ? 2.2 : 1))) * n.f_ * n.t_ * (n.level === 3 && n !== hot ? n.parent.k ** 2 * n.near : 1);
     ctx.textAlign = box.dx ? box.dx > 0 ? "left" : "right" : "center";
-    ctx.strokeStyle = "#fff"; ctx.lineWidth = 5; ctx.fillStyle = mix(n.st === "finished" || (around && n.st === "completed") ? "#6a6a6a" : INK, LIVE, n.l);
+    ctx.strokeStyle = BG; ctx.lineWidth = 5; ctx.fillStyle = mix(n.st === "finished" || (around && n.st === "completed") ? SOFT : INK, LIVE, n.l);
     lines.forEach((l, i) => { ctx.strokeText(l, x, y + i * lh); ctx.fillText(l, x, y + i * lh); });
   }
   ctx.globalAlpha = 1;
@@ -644,6 +673,10 @@ document.addEventListener("click", async e => {
   const to = e.target.closest("[data-go]"), pick = e.target.closest("[data-only]");
   if (to) go(to.dataset.go);
   else if (pick) { only = pick.dataset.only || null; if (only && at().level) { focus = "root"; history.replaceState(null, "", "#"); } info(); wake(); }
+  else if (e.target.closest("#theme")) {
+    const theme = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+    localStorage.setItem("theme", theme); applyTheme(theme);
+  }
   else if (e.target.id === "fit") { moved = false; wake(); }
   else if (e.target.id === "copy") {
     await navigator.clipboard.writeText(resume(at().s)); e.target.textContent = "Copied";
@@ -662,8 +695,9 @@ document.addEventListener("keydown", e => {
 $("find").addEventListener("input", e => { const v = e.target.value.trim().toLowerCase(); if (v && at().level) { focus = "root"; moved = false; history.replaceState(null, "", "#"); } find = v; info(); wake(); });
 addEventListener("hashchange", () => go(decodeURIComponent(location.hash.slice(1)) || "root"));
 addEventListener("resize", resize);
+addEventListener("storage", e => { if (e.key === "theme") applyTheme(e.newValue === "light" ? "light" : "dark"); });
 
-resize(); tick(); setInterval(tick, 3000);
+applyTheme(document.documentElement.dataset.theme); resize(); tick(); setInterval(tick, 3000);
 </script>
 </body>
 </html>
